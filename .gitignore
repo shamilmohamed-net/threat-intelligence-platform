@@ -1,0 +1,28 @@
+# Credentials & secrets — never commit these
+alert_config.json
+.secret.key
+.auth
+.env
+cloudflare-tunnel.yml
+
+# Runtime data (contains user accounts and captured traffic)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+venv/
+.venv/
+
+# Large datasets
+datasets/
+CIC-IDS2017/
+
+# Misc
+*.log
+cloudflared.exe
+.claude/
