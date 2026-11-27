@@ -1,0 +1,2272 @@
+{% extends "base.html" %}
+
+{% block title %}Threat Intel AI — Dashboard{% endblock %}
+
+{% block extra_head %}
+<style>
+    /* ─── Live Graph stat cards ─── */
+    .g-card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 14px 12px 12px;
+        text-align: center;
+        transition: border-color 0.25s, box-shadow 0.25s;
+    }
+    .g-card:hover { box-shadow: 0 0 16px rgba(0,212,255,0.07); }
+    .g-label { font-size: 9px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 6px; }
+    .g-val   { font-size: 26px; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: -1px; }
+
+    /* ─── Threat alert banner ─── */
+    #threatAlertBanner {
+        display: none;
+        background: linear-gradient(90deg, rgba(127,29,29,0.6), rgba(153,27,27,0.6));
+        border: 1px solid rgba(239,68,68,0.45);
+        backdrop-filter: blur(6px);
+        border-radius: 10px;
+        padding: 11px 18px;
+        margin-bottom: 14px;
+        font-size: 13px;
+        font-weight: 600;
+        color: #fca5a5;
+        animation: pulse 1.2s ease-in-out infinite;
+    }
+
+    /* ─── Training metric cards ─── */
+    .metric-card {
+        background: var(--surface);
+        border-radius: 12px;
+        padding: 18px 14px 14px;
+        text-align: center;
+        border: 1px solid var(--border);
+        transition: border-color 0.25s, box-shadow 0.25s;
+        position: relative;
+        overflow: hidden;
+    }
+    .metric-card::after {
+        content: '';
+        position: absolute;
+        top: 0; left: 0; right: 0;
+        height: 2px;
+    }
+    .metric-card.blue  { border-color: rgba(59,130,246,0.3); }  .metric-card.blue::after  { background: linear-gradient(90deg, transparent, #3b82f6, transparent); }
+    .metric-card.green { border-color: rgba(16,185,129,0.3); }  .metric-card.green::after { background: linear-gradient(90deg, transparent, #10b981, transparent); }
+    .metric-card.orange{ border-color: rgba(249,115,22,0.3); }  .metric-card.orange::after{ background: linear-gradient(90deg, transparent, #f97316, transparent); }
+    .metric-card.pink  { border-color: rgba(236,72,153,0.3); }  .metric-card.pink::after  { background: linear-gradient(90deg, transparent, #ec4899, transparent); }
+    .metric-card h3 { font-size: 9px; font-weight: 700; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 10px; }
+    .metric-card h3.blue   { color: #93c5fd; }
+    .metric-card h3.green  { color: #6ee7b7; }
+    .metric-card h3.orange { color: #fdba74; }
+    .metric-card h3.pink   { color: #f9a8d4; }
+    .metric-val { font-size: 28px; font-weight: 700; font-family: 'JetBrains Mono', monospace; letter-spacing: -1px; }
+    .metric-val.blue   { color: #3b82f6; }
+    .metric-val.green  { color: #10b981; }
+    .metric-val.orange { color: #f97316; }
+    .metric-val.pink   { color: #ec4899; }
+
+    /* ─── Info tables ─── */
+    .info-table { width: 100%; font-size: 13px; border-collapse: collapse; }
+    .info-table td { padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+    .info-table tr:last-child td { border-bottom: none; }
+    .info-table .lbl { color: var(--muted); font-size: 11px; font-weight: 500; width: 48%; }
+    .info-table .val { font-weight: 600; color: var(--text); }
+
+    /* ─── Capture warning ─── */
+    #captureWarning {
+        display: none;
+        padding: 10px 18px;
+        background: rgba(26,10,10,0.8);
+        border-bottom: 1px solid rgba(239,68,68,0.3);
+        font-size: 12px;
+        color: #fca5a5;
+    }
+
+    /* ─── Progress bar ─── */
+    #trainProgressWrap {
+        display: none;
+        background: rgba(0,0,0,0.4);
+        border-radius: 99px;
+        overflow: hidden;
+        height: 5px;
+    }
+    #trainProgressBar {
+        height: 100%;
+        width: 0%;
+        background: linear-gradient(90deg, var(--cyan), var(--purple));
+        transition: width 0.4s ease;
+        border-radius: 99px;
+    }
+
+    /* ─── State tag ─── */
+    #trainStateTag {
+        font-size: 10px;
+        padding: 3px 10px;
+        border-radius: 20px;
+        font-weight: 700;
+        letter-spacing: 0.5px;
+        background: rgba(255,255,255,0.04);
+        color: var(--muted);
+        border: 1px solid rgba(255,255,255,0.08);
+    }
+
+    /* ─── Domain cards ─── */
+    .domain-card {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 9px 14px;
+        border-bottom: 1px solid rgba(255,255,255,0.035);
+        transition: background 0.15s;
+        animation: slideIn 0.22s ease;
+    }
+    .domain-card:hover { background: var(--surface2); }
+    .domain-card:last-child { border-bottom: none; }
+    @keyframes slideIn { from { opacity:0; transform:translateY(-6px); } to { opacity:1; transform:none; } }
+    .domain-favicon {
+        width: 18px; height: 18px;
+        border-radius: 4px;
+        flex-shrink: 0;
+        background: rgba(255,255,255,0.05);
+    }
+    .domain-name { font-weight: 600; font-size: 13px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .domain-ip   { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); flex-shrink: 0; }
+    .domain-time { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--muted); flex-shrink: 0; width: 56px; text-align: right; }
+    .domain-tag  { font-size: 9px; font-weight: 700; padding: 2px 6px; border-radius: 5px; flex-shrink: 0; letter-spacing: 0.3px; }
+    .tag-social  { background: rgba(139,92,246,0.15); color: #a78bfa; border: 1px solid rgba(139,92,246,0.25); }
+    .tag-google  { background: rgba(59,130,246,0.12); color: #60a5fa; border: 1px solid rgba(59,130,246,0.2); }
+    .tag-ms      { background: rgba(0,188,212,0.12);  color: #22d3ee; border: 1px solid rgba(0,188,212,0.2); }
+    .tag-cdn     { background: rgba(16,185,129,0.1);  color: #6ee7b7; border: 1px solid rgba(16,185,129,0.2); }
+    .tag-ad      { background: rgba(239,68,68,0.1);   color: #fca5a5; border: 1px solid rgba(239,68,68,0.2); }
+    .tag-stream  { background: rgba(249,115,22,0.1);  color: #fdba74; border: 1px solid rgba(249,115,22,0.2); }
+
+    /* ─── DNS search ─── */
+    .dns-search {
+        background: rgba(0,0,0,0.3);
+        border: 1px solid rgba(0,212,255,0.15);
+        border-radius: 7px;
+        color: var(--text);
+        font-size: 12px;
+        padding: 5px 10px;
+        outline: none;
+        width: 160px;
+        transition: border-color 0.2s, width 0.2s;
+        font-family: 'Inter', sans-serif;
+    }
+    .dns-search:focus { border-color: rgba(0,212,255,0.4); width: 200px; }
+</style>
+{% endblock %}
+
+{% block content %}
+
+<!-- ===== LIVE TRAFFIC TAB ===== -->
+<div id="live" class="tab-content active">
+
+    <!-- TCP + UDP side by side -->
+    <div class="live-tcp-udp-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+                <span>🔗 TCP Connections <span style="font-size:9px;color:var(--muted);font-weight:400;text-transform:none;">established</span></span>
+                <span id="tcpCountBadge" style="font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--cyan);font-weight:700;"></span>
+            </div>
+            <div class="panel-body" style="max-height:280px;" id="tcpList"><div class="empty">Scanning…</div></div>
+        </div>
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+                <span>📡 UDP Endpoints</span>
+                <span id="udpCountBadge" style="font-size:10px;font-family:'JetBrains Mono',monospace;color:#a78bfa;font-weight:700;"></span>
+            </div>
+            <div class="panel-body" style="max-height:280px;" id="udpList"><div class="empty">Scanning…</div></div>
+        </div>
+    </div>
+
+    <!-- Websites visited -->
+    <div class="panel">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <div style="display:flex;align-items:center;gap:10px;">
+                <span>🌐 Websites Visited</span>
+                <span style="font-size:9px;color:var(--muted);font-weight:400;text-transform:none;">live DNS cache</span>
+                <span id="domainCount" style="font-size:10px;color:var(--green);font-weight:700;font-family:'JetBrains Mono',monospace;background:rgba(16,185,129,0.08);border:1px solid rgba(16,185,129,0.2);border-radius:10px;padding:1px 8px;">0</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;">
+                <input id="dnsSearch" class="dns-search" type="text" placeholder="🔍 Filter domains…" oninput="filterDomains(this.value)">
+                <button onclick="clearDomainList()" style="background:transparent;border:1px solid rgba(255,255,255,0.08);color:var(--muted);border-radius:6px;padding:5px 10px;font-size:11px;cursor:pointer;transition:all 0.15s;" onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--muted)'">✕ Clear</button>
+            </div>
+        </div>
+        <div id="domainList" style="max-height:420px;overflow-y:auto;">
+            <div class="empty" id="domainEmptyMsg" style="padding:36px 20px;">
+                🌐 Waiting for DNS activity…<br>
+                <span style="font-size:11px;">Open any website and it will appear here instantly</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== CAPTURED FLOWS TAB ===== -->
+<div id="flows" class="tab-content">
+
+    <!-- Status bar -->
+    <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+            <span>🔬 Real Packet Capture — CIC-IDS2017 Feature Extraction</span>
+            <span style="display:flex;align-items:center;gap:14px;">
+                <span id="captureStatusBadge" style="font-size:11px;color:var(--cyan);font-weight:700;letter-spacing:0.5px;">● Initialising…</span>
+                <span id="captureStats" style="font-size:10px;color:var(--muted);font-family:'JetBrains Mono',monospace;"></span>
+            </span>
+        </div>
+        <div id="captureWarning"></div>
+    </div>
+
+    <!-- Stat cards -->
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;">
+        <div class="g-card" style="border-color:rgba(0,212,255,0.25);">
+            <div class="g-label" style="color:var(--cyan);">Packets Seen</div>
+            <div class="g-val" style="color:var(--cyan);" id="capFlowPkts">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(139,92,246,0.25);">
+            <div class="g-label" style="color:#a78bfa;">Flows Analysed</div>
+            <div class="g-val" style="color:var(--purple);" id="capFlowTotal">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(239,68,68,0.25);">
+            <div class="g-label" style="color:var(--red);">Attack Flows</div>
+            <div class="g-val" style="color:var(--red);" id="capFlowAttack">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(16,185,129,0.25);">
+            <div class="g-label" style="color:#6ee7b7;">Benign Flows</div>
+            <div class="g-val" style="color:var(--green);" id="capFlowBenign">0</div>
+        </div>
+    </div>
+
+    <!-- Main flow timeline chart -->
+    <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>📈 Flow Analysis — Benign vs Attack Over Time</span>
+            <span style="font-size:10px;color:var(--green);font-weight:700;" id="flowChartStatus">● LIVE</span>
+        </div>
+        <div style="padding:16px;height:260px;">
+            <canvas id="flowTimeChart"></canvas>
+        </div>
+    </div>
+
+    <!-- Protocol + Threat level charts -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:14px;">
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head">🔌 Protocol Distribution</div>
+            <div style="padding:16px;height:200px;">
+                <canvas id="flowProtoChart"></canvas>
+            </div>
+        </div>
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head">🎯 Threat Level Distribution</div>
+            <div style="padding:16px;height:200px;">
+                <canvas id="flowThreatChart"></canvas>
+            </div>
+        </div>
+    </div>
+
+    <!-- Recent flows mini-table -->
+    <div class="panel">
+        <div class="panel-head">🕐 Recent Flows</div>
+        <div class="panel-body" style="max-height:220px;" id="flowsList">
+            <div class="empty">Waiting for captured flows…<br><span style="font-size:11px;">Requires admin privileges</span></div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== THREATS TAB ===== -->
+<div id="threats" class="tab-content">
+    <div class="panel">
+        <div class="panel-head">⚠️ Detected Threats</div>
+        <div class="panel-body" id="threatList"><div class="empty">No threats detected ✅</div></div>
+    </div>
+</div>
+
+<!-- ===== ML DASHBOARD TAB ===== -->
+<div id="ml" class="tab-content">
+    <div class="chart-container">
+        <h3>🥧 Attack Distribution — CIC-IDS2017 Dataset</h3>
+        <div class="chart-wrapper"><canvas id="attackChart"></canvas></div>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:14px;">
+        <div class="stat-card"><h3>Total Records</h3><div class="stat-value" id="totalRecords">0</div></div>
+        <div class="stat-card"><h3>Attack Samples</h3><div class="stat-value green" id="attackSamples">0</div></div>
+        <div class="stat-card"><h3>Model Type</h3><div class="stat-value" style="font-size:16px;color:var(--purple);padding-top:7px;">Gradient Boosting</div></div>
+    </div>
+</div>
+
+<!-- ===== TRAINING TAB ===== -->
+<div id="training" class="tab-content">
+
+    <!-- Status + button row -->
+    <div style="display:grid;grid-template-columns:1fr 220px;gap:16px;align-items:start;margin-bottom:20px;">
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head">Model Status</div>
+            <div style="padding:16px 18px;">
+                <div id="mlStatus" style="font-size:14px;margin-bottom:6px;">Loading…</div>
+                <div id="mlDatasetInfo" style="font-size:12px;color:var(--muted);margin-top:4px;"></div>
+            </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+            <button class="btn" id="trainBtn" onclick="startTraining()"
+                style="padding:14px 18px;font-size:14px;font-weight:700;border-radius:10px;width:100%;letter-spacing:0.3px;">
+                🚀 Train / Retrain
+            </button>
+            <div id="trainMsg" style="font-size:11px;color:var(--muted);text-align:center;min-height:16px;"></div>
+            <div id="trainProgressWrap"><div id="trainProgressBar"></div></div>
+        </div>
+    </div>
+
+    <!-- Metric cards -->
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:20px;">
+        <div class="metric-card blue">
+            <h3 class="blue">🎯 Accuracy</h3>
+            <div class="metric-val blue" id="metricAccuracy">—</div>
+        </div>
+        <div class="metric-card green">
+            <h3 class="green">⚖️ F1 Score</h3>
+            <div class="metric-val green" id="metricF1">—</div>
+        </div>
+        <div class="metric-card orange">
+            <h3 class="orange">🎯 Precision</h3>
+            <div class="metric-val orange" id="metricPrecision">—</div>
+        </div>
+        <div class="metric-card pink">
+            <h3 class="pink">🔍 Recall</h3>
+            <div class="metric-val pink" id="metricRecall">—</div>
+        </div>
+    </div>
+
+    <!-- Model info + dataset info -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;">
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head">Model Info</div>
+            <div style="padding:14px 18px;">
+                <table class="info-table">
+                    <tr><td class="lbl">Algorithm</td><td class="val" id="infoModelName">—</td></tr>
+                    <tr><td class="lbl">Features</td><td class="val" id="infoFeatures">—</td></tr>
+                    <tr><td class="lbl">Dataset</td><td class="val">CIC-IDS2017</td></tr>
+                    <tr><td class="lbl">Status</td><td class="val" id="infoStatus">—</td></tr>
+                </table>
+            </div>
+        </div>
+        <div class="panel" style="margin-bottom:0;">
+            <div class="panel-head">Dataset Info</div>
+            <div style="padding:14px 18px;">
+                <table class="info-table">
+                    <tr><td class="lbl">Total Records</td><td class="val" id="infoTotalRecords">—</td></tr>
+                    <tr><td class="lbl">Attack Samples</td><td class="val" style="color:var(--red);" id="infoAttackSamples">—</td></tr>
+                    <tr><td class="lbl">Benign Samples</td><td class="val" style="color:var(--green);" id="infoBenignSamples">—</td></tr>
+                    <tr><td class="lbl">Attack Types</td><td class="val" id="infoAttackTypes">—</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Training log -->
+    <div class="panel">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>Training Log</span>
+            <span id="trainStateTag">IDLE</span>
+        </div>
+        <div style="padding:12px 14px;">
+            <div class="pre-log" id="mlLog">No training yet — click Train to start.</div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== LIVE GRAPH TAB ===== -->
+<div id="livegraph" class="tab-content">
+
+    <!-- Stat cards row -->
+    <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:12px;margin-bottom:16px;">
+        <div class="g-card" style="border-color:rgba(0,212,255,0.25);">
+            <div class="g-label" style="color:var(--cyan);">Conns/s</div>
+            <div class="g-val" style="color:var(--cyan);" id="graphPacketsPerSec">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(139,92,246,0.25);">
+            <div class="g-label" style="color:#a78bfa;">Flows</div>
+            <div class="g-val" style="color:var(--purple);" id="graphFlowsTotal">0</div>
+        </div>
+        <div class="g-card" id="gCardThreats" style="border-color:rgba(239,68,68,0.25);transition:background 0.3s,border-color 0.3s;">
+            <div class="g-label" style="color:var(--red);">Threats/s</div>
+            <div class="g-val" style="color:var(--red);" id="graphThreatsPerSec">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(249,115,22,0.25);">
+            <div class="g-label" style="color:var(--orange);">Blocked</div>
+            <div class="g-val" style="color:var(--orange);" id="graphBlockedTotal">0</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(234,179,8,0.25);">
+            <div class="g-label" style="color:#fde047;">Threat %</div>
+            <div class="g-val" style="color:var(--yellow);" id="graphThreatRatio">0%</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(16,185,129,0.25);">
+            <div class="g-label" style="color:#6ee7b7;">Total Conns</div>
+            <div class="g-val" style="color:var(--green);" id="graphTotalPackets">0</div>
+        </div>
+    </div>
+
+    <!-- Threat alert -->
+    <div id="threatAlertBanner">⚠️ THREAT DETECTED — <span id="threatAlertMsg"></span></div>
+
+    <!-- Traffic chart -->
+    <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>📡 Network Traffic Rate</span>
+            <span style="font-size:10px;color:var(--green);font-weight:700;letter-spacing:0.5px;" id="liveGraphStatus">● LIVE</span>
+        </div>
+        <div style="padding:16px;height:280px;">
+            <canvas id="liveTrafficGraph"></canvas>
+        </div>
+    </div>
+
+    <!-- Security events chart -->
+    <div class="panel">
+        <div class="panel-head">🛡️ Security Events</div>
+        <div style="padding:16px;height:220px;">
+            <canvas id="liveSecurityGraph"></canvas>
+        </div>
+    </div>
+</div>
+
+<!-- ===== ALERTS TAB ===== -->
+<div id="alerts" class="tab-content">
+
+    <!-- ── Browser Notifications ── -->
+    <div class="panel" style="margin-bottom:16px;border-color:rgba(16,185,129,0.3);">
+        <div class="panel-head" style="color:var(--green);display:flex;justify-content:space-between;align-items:center;">
+            <span>🖥️ Browser Notifications — instant, no setup</span>
+            <span id="notifStatusBadge" style="font-size:11px;font-weight:600;text-transform:none;">Checking…</span>
+        </div>
+        <div style="padding:14px 20px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
+            <div style="font-size:12px;color:var(--muted);">Fires in real-time from the WebSocket stream — TCP spikes, ML threats, blocked IPs. Works even when minimised.</div>
+            <button class="btn" onclick="BrowserAlert.requestPermission()" style="white-space:nowrap;padding:8px 18px;font-size:12px;border-color:rgba(16,185,129,0.4);color:var(--green);background:linear-gradient(135deg,rgba(16,185,129,0.15),rgba(16,185,129,0.04));">🔔 Enable</button>
+        </div>
+    </div>
+
+    <!-- ── Channel Cards ── -->
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px;">
+
+        <!-- Telegram -->
+        <div class="panel" style="border-color:rgba(0,136,204,0.35);">
+            <div class="panel-head" style="color:#29b6f6;display:flex;justify-content:space-between;align-items:center;">
+                <span>✈️ Telegram Bot</span>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;font-weight:400;">
+                    <input type="checkbox" id="tgEnabled" style="accent-color:#29b6f6;width:14px;height:14px;">
+                    <span style="font-size:11px;color:var(--muted);">Enabled</span>
+                </label>
+            </div>
+            <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+                <div style="background:rgba(0,136,204,0.07);border:1px solid rgba(0,136,204,0.15);border-radius:8px;padding:10px 12px;font-size:11px;color:var(--muted);line-height:1.7;">
+                    1. Open Telegram → search <strong style="color:#29b6f6;">@BotFather</strong><br>
+                    2. Send <code style="color:#29b6f6;">/newbot</code> → follow prompts → copy the <strong>token</strong><br>
+                    3. Message your bot once, then open:<br>
+                    <code style="color:#29b6f6;word-break:break-all;">https://api.telegram.org/bot&lt;TOKEN&gt;/getUpdates</code><br>
+                    4. Copy the <strong>chat id</strong> from the result
+                </div>
+                <div>
+                    <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">BOT TOKEN</label>
+                    <input id="tgToken" type="password" placeholder="123456789:ABCdef…"
+                        style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(0,136,204,0.25);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:8px 11px;outline:none;">
+                </div>
+                <div>
+                    <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">CHAT ID</label>
+                    <input id="tgChatId" type="text" placeholder="123456789"
+                        style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(0,136,204,0.25);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:8px 11px;outline:none;">
+                </div>
+                <button class="btn" onclick="testChannel('telegram')" style="font-size:11px;padding:7px 14px;border-color:rgba(0,136,204,0.4);color:#29b6f6;background:linear-gradient(135deg,rgba(0,136,204,0.15),rgba(0,136,204,0.04));">📲 Test Telegram</button>
+            </div>
+        </div>
+
+        <!-- Discord -->
+        <div class="panel" style="border-color:rgba(88,101,242,0.35);">
+            <div class="panel-head" style="color:#7289da;display:flex;justify-content:space-between;align-items:center;">
+                <span>🎮 Discord Webhook</span>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;font-weight:400;">
+                    <input type="checkbox" id="dcEnabled" style="accent-color:#7289da;width:14px;height:14px;">
+                    <span style="font-size:11px;color:var(--muted);">Enabled</span>
+                </label>
+            </div>
+            <div style="padding:14px 16px;display:flex;flex-direction:column;gap:10px;">
+                <div style="background:rgba(88,101,242,0.07);border:1px solid rgba(88,101,242,0.15);border-radius:8px;padding:10px 12px;font-size:11px;color:var(--muted);line-height:1.7;">
+                    1. Open your Discord server → <strong style="color:#7289da;">Settings → Integrations → Webhooks</strong><br>
+                    2. Click <strong>New Webhook</strong> → choose a channel<br>
+                    3. Click <strong>Copy Webhook URL</strong> → paste below
+                </div>
+                <div>
+                    <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">WEBHOOK URL</label>
+                    <input id="dcWebhook" type="text" placeholder="https://discord.com/api/webhooks/…"
+                        style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(88,101,242,0.25);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:8px 11px;outline:none;">
+                </div>
+                <button class="btn" onclick="testChannel('discord')" style="font-size:11px;padding:7px 14px;border-color:rgba(88,101,242,0.4);color:#7289da;background:linear-gradient(135deg,rgba(88,101,242,0.15),rgba(88,101,242,0.04));">📲 Test Discord</button>
+            </div>
+        </div>
+
+        <!-- Email — full-width prominent card -->
+        <div class="panel" style="border-color:rgba(234,179,8,0.4);grid-column:1/-1;">
+            <div class="panel-head" style="color:var(--yellow);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+                <div style="display:flex;align-items:center;gap:12px;">
+                    <span>📧 Email Alerts — Instant Delivery</span>
+                    <label style="display:flex;align-items:center;gap:6px;cursor:pointer;text-transform:none;font-weight:400;">
+                        <input type="checkbox" id="emEnabled" style="accent-color:var(--yellow);width:15px;height:15px;">
+                        <span style="font-size:11px;color:var(--muted);">Enabled</span>
+                    </label>
+                </div>
+                <div style="display:flex;align-items:center;gap:16px;font-size:11px;font-weight:400;text-transform:none;">
+                    <span>Queued: <span id="emQueued" style="color:var(--yellow);font-family:'JetBrains Mono',monospace;font-weight:700;">0</span></span>
+                    <span>Sent: <span id="emSent" style="color:var(--green);font-family:'JetBrains Mono',monospace;font-weight:700;">0</span></span>
+                    <span>Failed: <span id="emFailed" style="color:var(--red);font-family:'JetBrains Mono',monospace;font-weight:700;">0</span></span>
+                </div>
+            </div>
+
+            <!-- Gmail setup steps -->
+            <div style="padding:14px 18px 0;">
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:14px;">
+                    <div style="background:rgba(234,179,8,0.06);border:1px solid rgba(234,179,8,0.15);border-radius:8px;padding:11px 13px;font-size:11px;color:var(--muted);line-height:1.75;">
+                        <div style="color:var(--yellow);font-weight:700;margin-bottom:5px;">① Gmail setup</div>
+                        Go to <strong style="color:var(--text);">myaccount.google.com</strong><br>
+                        → Security → 2-Step Verification → turn ON<br>
+                        → then search <strong style="color:var(--yellow);">App Passwords</strong><br>
+                        → Create → name it "ThreatIntel" → copy the 16-char code
+                    </div>
+                    <div style="background:rgba(234,179,8,0.06);border:1px solid rgba(234,179,8,0.15);border-radius:8px;padding:11px 13px;font-size:11px;color:var(--muted);line-height:1.75;">
+                        <div style="color:var(--yellow);font-weight:700;margin-bottom:5px;">② Outlook / Hotmail</div>
+                        Host: <code style="color:var(--yellow);">smtp-mail.outlook.com</code><br>
+                        Port: <code style="color:var(--yellow);">587</code><br>
+                        Use your full email + real password<br>
+                        (or app password if 2FA is enabled)
+                    </div>
+                    <div style="background:rgba(234,179,8,0.06);border:1px solid rgba(234,179,8,0.15);border-radius:8px;padding:11px 13px;font-size:11px;color:var(--muted);line-height:1.75;">
+                        <div style="color:var(--yellow);font-weight:700;margin-bottom:5px;">③ What you'll receive</div>
+                        Rich HTML email for every alert type:<br>
+                        📈 Traffic spike · 🚨 Threat detected<br>
+                        🚫 IP blocked · 🔴 Sustained attack<br>
+                        CRITICAL alerts bypass cooldown &amp; retry on fail
+                    </div>
+                </div>
+            </div>
+
+            <!-- Config fields -->
+            <div style="padding:0 18px 16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;">
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                    <div>
+                        <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">YOUR EMAIL (sender / login)</label>
+                        <input id="emUser" type="email" placeholder="you@gmail.com"
+                            style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.25);border-radius:7px;color:var(--text);font-size:13px;padding:9px 12px;outline:none;">
+                    </div>
+                    <div>
+                        <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">APP PASSWORD (not your real password)</label>
+                        <input id="emPass" type="password" placeholder="xxxx xxxx xxxx xxxx"
+                            style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.25);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:13px;padding:9px 12px;outline:none;">
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                    <div>
+                        <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">SEND ALERTS TO (your phone email or any inbox)</label>
+                        <input id="emTo" type="email" placeholder="your-phone@gmail.com"
+                            style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.25);border-radius:7px;color:var(--text);font-size:13px;padding:9px 12px;outline:none;">
+                    </div>
+                    <div style="display:grid;grid-template-columns:1fr 90px;gap:8px;">
+                        <div>
+                            <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">SMTP HOST</label>
+                            <input id="emHost" type="text" value="smtp.gmail.com"
+                                style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.2);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:9px 12px;outline:none;">
+                        </div>
+                        <div>
+                            <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">PORT</label>
+                            <input id="emPort" type="number" value="587"
+                                style="width:100%;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.2);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:12px;padding:9px 12px;outline:none;">
+                        </div>
+                    </div>
+                </div>
+                <div style="display:flex;flex-direction:column;gap:10px;">
+                    <div>
+                        <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:6px;">EMAIL ALERT TYPES</label>
+                        <div style="display:flex;flex-direction:column;gap:7px;">
+                            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+                                <input type="checkbox" id="emOnSpike" checked style="accent-color:var(--orange);width:13px;height:13px;">
+                                <span style="font-size:12px;color:var(--muted);">📈 Traffic spikes</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+                                <input type="checkbox" id="emOnThreat" checked style="accent-color:var(--red);width:13px;height:13px;">
+                                <span style="font-size:12px;color:var(--muted);">🚨 ML threat detections</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+                                <input type="checkbox" id="emOnBlock" checked style="accent-color:#a78bfa;width:13px;height:13px;">
+                                <span style="font-size:12px;color:var(--muted);">🚫 IPS auto-block</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+                                <input type="checkbox" id="emOnSustained" checked style="accent-color:var(--red);width:13px;height:13px;">
+                                <span style="font-size:12px;color:var(--muted);">🔴 Sustained attack</span>
+                            </label>
+                            <label style="display:flex;align-items:center;gap:7px;cursor:pointer;">
+                                <input type="checkbox" id="emCriticalBypass" checked style="accent-color:var(--red);width:13px;height:13px;">
+                                <span style="font-size:12px;color:var(--muted);">⚡ CRITICAL bypasses cooldown</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div>
+                        <label style="font-size:10px;font-weight:700;color:var(--muted);letter-spacing:0.5px;display:block;margin-bottom:4px;">EMAIL COOLDOWN (seconds)</label>
+                        <input id="emCooldown" type="number" min="10" max="3600" value="120"
+                            style="width:90px;background:rgba(0,0,0,0.35);border:1px solid rgba(234,179,8,0.2);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:13px;padding:8px 12px;outline:none;">
+                        <span style="font-size:11px;color:var(--muted);margin-left:8px;">separate from global</span>
+                    </div>
+                    <button class="btn" id="emDiagBtn" onclick="runEmailDiagnostic()" style="font-size:12px;padding:9px 18px;border-color:rgba(234,179,8,0.4);color:var(--yellow);background:linear-gradient(135deg,rgba(234,179,8,0.15),rgba(234,179,8,0.04));">🔍 Test &amp; Diagnose</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Email diagnostic output -->
+    <div id="emDiagPanel" style="display:none;margin-bottom:16px;">
+        <div class="panel" style="border-color:rgba(234,179,8,0.3);">
+            <div class="panel-head" style="color:var(--yellow);display:flex;justify-content:space-between;align-items:center;">
+                <span>🔍 Email Diagnostic Results</span>
+                <button onclick="document.getElementById('emDiagPanel').style.display='none'" style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;line-height:1;">×</button>
+            </div>
+            <div id="emDiagSteps" style="padding:14px 18px;display:flex;flex-direction:column;gap:8px;"></div>
+        </div>
+    </div>
+
+    <!-- ── Global settings + Save ── -->
+    <div class="panel" style="margin-bottom:16px;">
+        <div class="panel-head">⚙️ Detection Settings</div>
+        <div style="padding:16px 20px;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:20px;align-items:start;">
+
+            <div style="display:flex;flex-direction:column;gap:10px;">
+                <label style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0.5px;">ALERT TRIGGERS</label>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;">
+                    <input type="checkbox" id="alMaster" checked style="accent-color:var(--cyan);width:14px;height:14px;">
+                    <span style="font-size:12px;color:var(--text);font-weight:600;">Master switch — all alerts</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-left:10px;">
+                    <input type="checkbox" id="alSpike" checked style="accent-color:var(--orange);width:13px;height:13px;">
+                    <span style="font-size:12px;color:var(--muted);">📈 Traffic & threat spikes</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-left:10px;">
+                    <input type="checkbox" id="alThreat" checked style="accent-color:var(--red);width:13px;height:13px;">
+                    <span style="font-size:12px;color:var(--muted);">🚨 ML threat detections</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-left:10px;">
+                    <input type="checkbox" id="alBlock" checked style="accent-color:#a78bfa;width:13px;height:13px;">
+                    <span style="font-size:12px;color:var(--muted);">🚫 IPS auto-block events</span>
+                </label>
+                <label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin-left:10px;">
+                    <input type="checkbox" id="alSustained" checked style="accent-color:var(--red);width:13px;height:13px;">
+                    <span style="font-size:12px;color:var(--muted);">🔴 Sustained attack (30s+)</span>
+                </label>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <label style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0.5px;">SPIKE SENSITIVITY (std multiplier)</label>
+                <div style="display:flex;align-items:center;gap:10px;">
+                    <input id="alStdMul" type="range" min="1" max="5" step="0.5" value="2"
+                        style="flex:1;accent-color:var(--cyan);" oninput="document.getElementById('alStdMulVal').textContent=this.value+'σ'">
+                    <span id="alStdMulVal" style="font-family:'JetBrains Mono',monospace;color:var(--cyan);font-weight:700;width:40px;">2σ</span>
+                </div>
+                <div style="font-size:10px;color:var(--muted);">Higher = less sensitive. 2σ fires on meaningful spikes, 4σ only on extreme events.</div>
+
+                <label style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0.5px;margin-top:4px;">MIN SEVERITY TO NOTIFY</label>
+                <select id="alMinSev" style="background:rgba(0,0,0,0.4);border:1px solid rgba(0,212,255,0.2);border-radius:7px;color:var(--text);font-size:12px;padding:8px 11px;outline:none;">
+                    <option value="INFO">INFO — everything</option>
+                    <option value="WARNING" selected>WARNING — warnings and above</option>
+                    <option value="HIGH">HIGH — high &amp; critical only</option>
+                    <option value="CRITICAL">CRITICAL — only critical</option>
+                </select>
+
+                <label style="font-size:11px;font-weight:700;color:var(--muted);letter-spacing:0.5px;margin-top:4px;">COOLDOWN (seconds between same alert)</label>
+                <input id="alCooldown" type="number" min="10" max="3600" value="60"
+                    style="width:110px;background:rgba(0,0,0,0.35);border:1px solid rgba(0,212,255,0.2);border-radius:7px;color:var(--text);font-family:'JetBrains Mono',monospace;font-size:13px;padding:8px 11px;outline:none;">
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px;">
+                <div style="background:rgba(0,0,0,0.3);border-radius:9px;padding:14px;border:1px solid rgba(255,255,255,0.05);font-size:11px;color:var(--muted);line-height:1.8;">
+                    <strong style="color:var(--text);display:block;margin-bottom:6px;">How spike detection works</strong>
+                    Tracks TCP connections and ML attack flows over a 60-second rolling window.<br>
+                    Alert fires when the current value exceeds <strong style="color:var(--cyan);">mean + Nσ</strong> (standard deviation method) — far more accurate than a fixed percentage.
+                    <br><br>
+                    <strong style="color:var(--text);">Sustained attack:</strong> fires if threats stay &gt; 0 continuously for 30+ seconds.
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:4px;">
+                    <button class="btn" id="alSaveBtn" onclick="saveAlertsConfig()" style="padding:9px 22px;font-size:12px;">💾 Save All Settings</button>
+                    <button class="btn" onclick="testChannel('all')" style="padding:9px 18px;font-size:12px;border-color:rgba(16,185,129,0.4);color:var(--green);background:linear-gradient(135deg,rgba(16,185,129,0.12),rgba(16,185,129,0.03));">📲 Test All</button>
+                </div>
+                <div id="alertSaveMsg" style="font-size:12px;font-weight:600;min-height:18px;"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ── Alert history ── -->
+    <div class="panel">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>📋 Alert History <span id="alHistCount" style="color:var(--muted);font-weight:400;font-size:10px;text-transform:none;margin-left:6px;"></span></span>
+            <span style="font-size:10px;color:var(--muted);font-weight:400;text-transform:none;">auto-refreshes every 5s</span>
+        </div>
+        <div class="panel-body" id="alertHistoryList" style="max-height:380px;">
+            <div class="empty">No alerts yet — configure a channel above.</div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== DEVICE INFO TAB ===== -->
+<div id="deviceinfo" class="tab-content">
+
+    <!-- Top action bar -->
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;flex-wrap:wrap;gap:10px;">
+        <div style="font-size:11px;color:var(--muted);">Last updated: <span id="diTimestamp" style="color:var(--cyan);font-family:'JetBrains Mono',monospace;">—</span></div>
+        <button class="btn" onclick="loadDeviceInfo(true)" style="padding:7px 18px;font-size:12px;" id="diRefreshBtn">⟳ Refresh</button>
+    </div>
+
+    <!-- Live speed bar -->
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;">
+        <div class="g-card" style="border-color:rgba(0,212,255,0.25);">
+            <div class="g-label" style="color:var(--cyan);">Download</div>
+            <div class="g-val" style="color:var(--cyan);font-size:20px;" id="diDown">— KB/s</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(139,92,246,0.25);">
+            <div class="g-label" style="color:#a78bfa;">Upload</div>
+            <div class="g-val" style="color:var(--purple);font-size:20px;" id="diUp">— KB/s</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(16,185,129,0.25);">
+            <div class="g-label" style="color:var(--green);">Total Received</div>
+            <div class="g-val" style="color:var(--green);font-size:20px;" id="diRecv">— GB</div>
+        </div>
+        <div class="g-card" style="border-color:rgba(249,115,22,0.25);">
+            <div class="g-label" style="color:var(--orange);">Total Sent</div>
+            <div class="g-val" style="color:var(--orange);font-size:20px;" id="diSent">— GB</div>
+        </div>
+    </div>
+
+    <!-- This Device + Network Identity -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:16px;">
+
+        <div class="panel">
+            <div class="panel-head">💻 This Device</div>
+            <div style="padding:16px;">
+                <table class="info-table">
+                    <tr><td class="lbl">Hostname</td>        <td class="val mono" id="diHostname">—</td></tr>
+                    <tr><td class="lbl">Operating System</td><td class="val" id="diOS">—</td></tr>
+                    <tr><td class="lbl">Architecture</td>    <td class="val mono" id="diMachine">—</td></tr>
+                    <tr><td class="lbl">Processor</td>       <td class="val" id="diProcessor" style="font-size:11px;">—</td></tr>
+                    <tr><td class="lbl">Python Version</td>  <td class="val mono" id="diPython">—</td></tr>
+                </table>
+            </div>
+        </div>
+
+        <div class="panel">
+            <div class="panel-head">🌐 Network Identity</div>
+            <div style="padding:16px;">
+                <table class="info-table">
+                    <tr>
+                        <td class="lbl">Local IP</td>
+                        <td class="val mono ip" id="diLocalIP" style="font-size:15px;font-weight:700;">—</td>
+                    </tr>
+                    <tr>
+                        <td class="lbl">Public IP</td>
+                        <td>
+                            <span class="val mono" id="diPublicIP" style="font-size:15px;font-weight:700;color:var(--cyan);">—</span>
+                            <span style="font-size:9px;color:var(--muted);margin-left:8px;">visible to internet</span>
+                        </td>
+                    </tr>
+                    <tr><td class="lbl">Default Gateway</td><td class="val mono ip" id="diGateway">—</td></tr>
+                    <tr><td class="lbl">DNS Servers</td>    <td class="val mono" id="diDNS" style="font-size:11px;">—</td></tr>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- Network Interfaces -->
+    <div class="panel" style="margin-bottom:16px;">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>🔌 Network Interfaces</span>
+            <span style="font-size:10px;color:var(--muted);font-weight:400;text-transform:none;">all adapters</span>
+        </div>
+        <div style="overflow-x:auto;">
+            <table class="mini" style="min-width:700px;">
+                <thead>
+                    <tr>
+                        <th>Adapter</th>
+                        <th>Status</th>
+                        <th>IPv4</th>
+                        <th>MAC</th>
+                        <th>Speed</th>
+                        <th>Received (MB)</th>
+                        <th>Sent (MB)</th>
+                        <th>Errors</th>
+                    </tr>
+                </thead>
+                <tbody id="diIfaceTable"><tr><td colspan="8" style="text-align:center;color:var(--muted);padding:20px;">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <!-- Listening Ports -->
+    <div class="panel">
+        <div class="panel-head" style="display:flex;justify-content:space-between;align-items:center;">
+            <span>🚪 Open Listening Ports (this machine)</span>
+            <span style="font-size:10px;color:var(--muted);font-weight:400;text-transform:none;">local services only</span>
+        </div>
+        <div style="overflow-x:auto;">
+            <table class="mini">
+                <thead><tr><th>Proto</th><th>Port</th><th>Process</th><th>Common Use</th></tr></thead>
+                <tbody id="diPortTable"><tr><td colspan="4" style="text-align:center;color:var(--muted);padding:20px;">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ===== HISTORY TAB ===== -->
+<div id="history" class="tab-content">
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:16px;">
+        <div class="g-card"><div class="g-label" style="color:var(--cyan)">Flows (24h)</div><div class="g-val" style="color:var(--cyan)" id="histFlows">—</div></div>
+        <div class="g-card"><div class="g-label" style="color:#f87171">Threats (24h)</div><div class="g-val" style="color:#f87171" id="histThreats">—</div></div>
+        <div class="g-card"><div class="g-label" style="color:#fdba74">Alerts (24h)</div><div class="g-val" style="color:#fdba74" id="histAlerts">—</div></div>
+        <div class="g-card"><div class="g-label" style="color:#a78bfa">Blocked IPs (7d)</div><div class="g-val" style="color:#a78bfa" id="histBlocked">—</div></div>
+    </div>
+
+    <div class="panel" style="margin-bottom:16px">
+        <div class="panel-head">🔬 Flow History <span style="font-size:10px;color:var(--muted);font-weight:400;text-transform:none;margin-left:8px">last 24 hours · up to 100 records</span></div>
+        <div class="panel-body" style="overflow-x:auto">
+            <table class="table mini" style="width:100%">
+                <thead><tr><th>Time</th><th>Src IP</th><th>Dst IP</th><th>Port</th><th>Proto</th><th>Bytes</th><th>Duration</th><th>ML</th></tr></thead>
+                <tbody id="histFlowsBody"><tr><td colspan="8" style="text-align:center;color:var(--muted);padding:14px">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="panel">
+        <div class="panel-head">🚫 Blocked IP History <span style="font-size:10px;color:var(--muted);font-weight:400;text-transform:none;margin-left:8px">last 7 days</span></div>
+        <div class="panel-body" style="overflow-x:auto">
+            <table class="table mini" style="width:100%">
+                <thead><tr><th>IP</th><th>Blocked At</th><th>Reason</th><th>Direction</th><th>Source</th></tr></thead>
+                <tbody id="histBlockedBody"><tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- ===== USERS TAB ===== -->
+<div id="users" class="tab-content">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:20px">
+        <span style="font-size:13px;color:var(--muted)">Your role:</span>
+        <span class="chip chip-green" id="userRoleBadge">—</span>
+    </div>
+
+    <div id="addUserForm" style="display:none;margin-bottom:24px">
+        <div class="panel">
+            <div class="panel-head">➕ Create User</div>
+            <div class="panel-body">
+                <div style="display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:12px;align-items:end">
+                    <div>
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">Username</div>
+                        <input id="newUsername" type="text" class="input" placeholder="username" style="width:100%">
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">Password (min 12 chars)</div>
+                        <input id="newPassword" type="password" class="input" placeholder="••••••••••••" style="width:100%">
+                    </div>
+                    <div>
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:6px">Role</div>
+                        <select id="newRole" class="input" style="width:100%">
+                            <option value="viewer">Viewer (read-only)</option>
+                            <option value="admin">Admin (full access)</option>
+                        </select>
+                    </div>
+                    <button class="btn" onclick="createUser()" style="padding:8px 18px">Create</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" id="usersList">
+        <div class="panel-head">👥 All Users</div>
+        <div class="panel-body" style="overflow-x:auto">
+            <table class="table mini" style="width:100%">
+                <thead><tr><th>ID</th><th>Username</th><th>Role</th><th>Created</th><th>Last Login</th><th>Status</th><th>Actions</th></tr></thead>
+                <tbody id="usersBody"><tr><td colspan="7" style="text-align:center;color:var(--muted);padding:14px">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+        <div class="panel-head">🔑 Change Your Password</div>
+        <div class="panel-body">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:12px">Use <a href="/change-password" style="color:var(--cyan)">/change-password</a> to update your credentials.</div>
+        </div>
+    </div>
+</div>
+
+<!-- ===== SIEM TAB ===== -->
+<div id="siem" class="tab-content">
+    <div class="panel">
+        <div class="panel-head">📤 SIEM Export Configuration</div>
+        <div class="panel-body">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+                <div>
+                    <div style="margin-bottom:14px;display:flex;align-items:center;gap:10px">
+                        <input id="siemEnabled" type="checkbox" style="width:16px;height:16px;accent-color:var(--cyan)">
+                        <label style="font-size:13px;font-weight:600;color:var(--text)">Enable SIEM Export</label>
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Protocol</div>
+                        <select id="siemProtocol" class="input" style="width:100%">
+                            <option value="udp">UDP (standard syslog)</option>
+                            <option value="tcp">TCP</option>
+                            <option value="tcp_tls">TCP+TLS (encrypted)</option>
+                        </select>
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Format</div>
+                        <select id="siemFormat" class="input" style="width:100%">
+                            <option value="cef">CEF (ArcSight / QRadar / Splunk)</option>
+                            <option value="leef">LEEF (IBM QRadar)</option>
+                            <option value="json">JSON (Elastic / Loki)</option>
+                        </select>
+                    </div>
+                </div>
+                <div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">SIEM Host</div>
+                        <input id="siemHost" type="text" class="input" placeholder="192.168.1.100" style="width:100%">
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Port</div>
+                        <input id="siemPort" type="number" class="input" placeholder="514" style="width:100%">
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">Syslog Facility (0-23)</div>
+                        <input id="siemFacility" type="number" class="input" placeholder="16" min="0" max="23" style="width:100%">
+                    </div>
+                    <div style="margin-bottom:10px">
+                        <div style="font-size:11px;color:var(--muted);margin-bottom:4px">App Name (CEF DeviceProduct)</div>
+                        <input id="siemAppName" type="text" class="input" placeholder="ThreatIntelAI" style="width:100%">
+                    </div>
+                </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:12px;margin-top:16px">
+                <button class="btn" onclick="saveSiemConfig()">💾 Save</button>
+                <button class="btn" id="siemTestBtn" onclick="testSiem()" style="background:rgba(0,212,255,0.1);border:1px solid rgba(0,212,255,0.3)">Test Connection</button>
+                <span id="siemSaveMsg" style="color:#4ade80;font-size:12px"></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+        <div class="panel-head">📋 Event Types Exported</div>
+        <div class="panel-body">
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+                <div style="padding:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px">
+                    <div style="font-weight:700;font-size:12px;color:#fca5a5;margin-bottom:4px">ThreatDetected</div>
+                    <div style="font-size:11px;color:var(--muted)">Every ML-flagged flow → CEF HIGH severity</div>
+                </div>
+                <div style="padding:10px;background:rgba(239,68,68,0.08);border:1px solid rgba(239,68,68,0.2);border-radius:8px">
+                    <div style="font-weight:700;font-size:12px;color:#fca5a5;margin-bottom:4px">IPBlocked</div>
+                    <div style="font-size:11px;color:var(--muted)">IPS auto-block events with direction</div>
+                </div>
+                <div style="padding:10px;background:rgba(249,115,22,0.08);border:1px solid rgba(249,115,22,0.2);border-radius:8px">
+                    <div style="font-weight:700;font-size:12px;color:#fdba74;margin-bottom:4px">Alert</div>
+                    <div style="font-size:11px;color:var(--muted)">Spike / sustained attack / threshold alerts</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+        <div class="panel-head">🧠 Dedicated WAF Model</div>
+        <div class="panel-body">
+            <div style="font-size:12px;color:var(--muted);margin-bottom:12px">Train a dedicated HTTP-specific model (24 WAF features) instead of reusing the 78-feature network flow model. Uses synthetic OWASP-style data. Takes ~10 seconds.</div>
+            <button class="btn" id="trainWafBtn" onclick="trainWafModel()">🚀 Train WAF Model</button>
+            <pre id="wafTrainLog" style="margin-top:12px;font-size:11px;color:#6ee7b7;background:rgba(0,0,0,0.3);border-radius:6px;padding:10px;max-height:160px;overflow-y:auto;display:none"></pre>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_script %}
+<script>
+let attackChart   = null;
+let liveGraph     = null;
+let securityGraph = null;
+let flowTimeChart = null;
+let flowProtoChart = null;
+let flowThreatChart = null;
+
+// Captured flows chart state
+const MAX_FLOW_PTS = 60;
+let fLabels = [], fBenignData = [], fAttackData = [];
+let _capPrevFlows = 0, _capPrevAttacks = 0;
+
+const MAX_PTS = 150;
+let gLabels = [], gConns = [], gFlows = [], gThreats = [], gBlocked = [];
+let lastSampleMs    = null;
+let smoothConns     = 0, smoothThreats = 0;
+let prevFlowsTotal  = 0, prevBlockedTotal = 0;
+
+function _makeChartOpts(yLabel, tooltipSuffix) {
+    return {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 200, easing: 'easeOutQuart' },
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+            legend: { position: 'top', labels: { color: '#94a3b8', font: { size: 11, family: 'Inter' }, usePointStyle: true, padding: 18 } },
+            tooltip: {
+                backgroundColor: 'rgba(5,9,26,0.95)',
+                titleColor: '#e2e8f0',
+                bodyColor: '#94a3b8',
+                borderColor: 'rgba(0,212,255,0.2)',
+                borderWidth: 1,
+                padding: 10,
+                callbacks: { label: ctx => ` ${ctx.dataset.label}: ${ctx.raw}${tooltipSuffix}` }
+            }
+        },
+        scales: {
+            y: {
+                beginAtZero: true,
+                grid: { color: 'rgba(255,255,255,0.04)' },
+                ticks: { color: '#475569', font: { size: 10 }, callback: v => v + (tooltipSuffix || '') },
+                title: { display: true, text: yLabel, color: '#475569', font: { size: 10 } }
+            },
+            x: {
+                grid: { color: 'rgba(255,255,255,0.03)' },
+                ticks: { color: '#475569', maxRotation: 0, autoSkip: true, maxTicksLimit: 8, font: { size: 10 } }
+            }
+        },
+        layout: { padding: { top: 8, right: 12, bottom: 4, left: 4 } }
+    };
+}
+
+function _ds(label, color, fill) {
+    const rgba = color.replace('rgb(', 'rgba(').replace(')', ', 0.1)');
+    return {
+        label, data: [],
+        borderColor: color,
+        backgroundColor: rgba,
+        borderWidth: 2, fill, tension: 0.4,
+        pointRadius: 0, pointHoverRadius: 5,
+        pointHoverBackgroundColor: color,
+        pointHoverBorderColor: '#fff',
+        pointHoverBorderWidth: 2,
+        spanGaps: true
+    };
+}
+
+function initLiveGraph() {
+    if (liveGraph)     { liveGraph.destroy();    liveGraph = null; }
+    if (securityGraph) { securityGraph.destroy(); securityGraph = null; }
+
+    const ctx1 = document.getElementById('liveTrafficGraph').getContext('2d');
+    liveGraph = new Chart(ctx1, {
+        type: 'line',
+        data: { labels: [], datasets: [
+            _ds('Connections/s', 'rgb(0,212,255)',   true),
+            _ds('Flows/s',       'rgb(139,92,246)',  false),
+        ]},
+        options: _makeChartOpts('Rate (/s)', '/s')
+    });
+
+    const ctx2 = document.getElementById('liveSecurityGraph').getContext('2d');
+    securityGraph = new Chart(ctx2, {
+        type: 'line',
+        data: { labels: [], datasets: [
+            _ds('Threats/s',   'rgb(239,68,68)',  true),
+            _ds('Blocked IPs', 'rgb(249,115,22)', false),
+        ]},
+        options: _makeChartOpts('Events', '')
+    });
+}
+
+function initFlowCharts() {
+    if (flowTimeChart)  { flowTimeChart.destroy();  flowTimeChart  = null; }
+    if (flowProtoChart) { flowProtoChart.destroy(); flowProtoChart = null; }
+    if (flowThreatChart){ flowThreatChart.destroy(); flowThreatChart = null; }
+
+    const sharedTooltip = {
+        backgroundColor: 'rgba(5,9,26,0.95)',
+        titleColor: '#e2e8f0', bodyColor: '#94a3b8',
+        borderColor: 'rgba(0,212,255,0.2)', borderWidth: 1, padding: 10
+    };
+
+    // Timeline line chart
+    flowTimeChart = new Chart(
+        document.getElementById('flowTimeChart').getContext('2d'), {
+        type: 'line',
+        data: { labels: [], datasets: [
+            { label: 'Benign', data: [], borderColor: 'rgb(16,185,129)',
+              backgroundColor: 'rgba(16,185,129,0.08)', borderWidth: 2,
+              fill: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 5, spanGaps: true },
+            { label: 'Attack', data: [], borderColor: 'rgb(239,68,68)',
+              backgroundColor: 'rgba(239,68,68,0.1)', borderWidth: 2,
+              fill: true, tension: 0.4, pointRadius: 0, pointHoverRadius: 5, spanGaps: true },
+        ]},
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 200 },
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { position: 'top', labels: { color: '#94a3b8', font: { size: 11 }, usePointStyle: true, padding: 16 } },
+                tooltip: sharedTooltip
+            },
+            scales: {
+                y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#475569', font: { size: 10 } } },
+                x: { grid: { color: 'rgba(255,255,255,0.03)' }, ticks: { color: '#475569', font: { size: 10 }, maxTicksLimit: 8, autoSkip: true, maxRotation: 0 } }
+            }
+        }
+    });
+
+    // Protocol doughnut
+    flowProtoChart = new Chart(
+        document.getElementById('flowProtoChart').getContext('2d'), {
+        type: 'doughnut',
+        data: {
+            labels: ['TCP', 'UDP'],
+            datasets: [{ data: [0, 0],
+                backgroundColor: ['rgba(0,212,255,0.65)', 'rgba(139,92,246,0.65)'],
+                borderColor: ['rgba(0,212,255,0.3)', 'rgba(139,92,246,0.3)'],
+                borderWidth: 1, hoverOffset: 6 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 300 },
+            plugins: {
+                legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 11 }, padding: 12 } },
+                tooltip: sharedTooltip
+            },
+            cutout: '62%'
+        }
+    });
+
+    // Threat level bar
+    flowThreatChart = new Chart(
+        document.getElementById('flowThreatChart').getContext('2d'), {
+        type: 'bar',
+        data: {
+            labels: ['NORMAL', 'LOW', 'MEDIUM', 'HIGH', 'CRITICAL'],
+            datasets: [{ label: 'Flows', data: [0, 0, 0, 0, 0],
+                backgroundColor: ['rgba(16,185,129,0.55)','rgba(234,179,8,0.55)','rgba(249,115,22,0.55)','rgba(239,68,68,0.55)','rgba(185,28,28,0.75)'],
+                borderColor:     ['rgba(16,185,129,0.9)', 'rgba(234,179,8,0.9)', 'rgba(249,115,22,0.9)', 'rgba(239,68,68,0.9)', 'rgba(185,28,28,1)'],
+                borderWidth: 1, borderRadius: 4 }]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            animation: { duration: 300 },
+            plugins: { legend: { display: false }, tooltip: sharedTooltip },
+            scales: {
+                y: { beginAtZero: true, grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#475569', font: { size: 10 } } },
+                x: { grid: { display: false }, ticks: { color: '#475569', font: { size: 10 } } }
+            }
+        }
+    });
+}
+
+function _pushTrim(arr, val) { arr.push(val); if (arr.length > MAX_PTS) arr.shift(); }
+
+function calculateAndUpdateGraph(data) {
+    const nowMs = Date.now();
+    const intervalSec = lastSampleMs ? Math.max((nowMs - lastSampleMs) / 1000, 0.1) : 1.0;
+    lastSampleMs = nowMs;
+
+    const totalConns     = (data.total_tcp || 0) + (data.total_udp || 0);
+    const flowsTotal     = (data.capture_status || {}).flows_analysed || 0;
+    const blockedTotal   = data.blocked_count || 0;
+    const currentThreats =
+        (data.tcp_sessions  || []).filter(s => s.ml && s.ml.prediction === 'ATTACK').length +
+        (data.udp_endpoints || []).filter(s => s.ml && s.ml.prediction === 'ATTACK').length +
+        (data.capture_threats || 0);
+
+    const alpha = 0.3;
+    smoothConns   = smoothConns   === 0 ? totalConns / intervalSec   : alpha * (totalConns / intervalSec)   + (1 - alpha) * smoothConns;
+    smoothThreats = smoothThreats === 0 ? currentThreats / intervalSec : alpha * (currentThreats / intervalSec) + (1 - alpha) * smoothThreats;
+
+    const flowsDelta   = Math.max(flowsTotal   - prevFlowsTotal,   0);
+    const blockedDelta = Math.max(blockedTotal  - prevBlockedTotal, 0);
+    prevFlowsTotal   = flowsTotal;
+    prevBlockedTotal = blockedTotal;
+    const flowsRate  = Number((flowsDelta / intervalSec).toFixed(2));
+    const connRate   = Number(Math.max(0, smoothConns).toFixed(2));
+    const threatRate = Number(Math.max(0, smoothThreats).toFixed(2));
+    const timeLabel  = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+    _pushTrim(gLabels,  timeLabel);
+    _pushTrim(gConns,   connRate);
+    _pushTrim(gFlows,   flowsRate);
+    _pushTrim(gThreats, threatRate);
+    _pushTrim(gBlocked, blockedDelta);
+
+    if (liveGraph) {
+        liveGraph.data.labels           = [...gLabels];
+        liveGraph.data.datasets[0].data = [...gConns];
+        liveGraph.data.datasets[1].data = [...gFlows];
+        liveGraph.update('active');
+    }
+    if (securityGraph) {
+        securityGraph.data.labels           = [...gLabels];
+        securityGraph.data.datasets[0].data = [...gThreats];
+        securityGraph.data.datasets[1].data = [...gBlocked];
+        securityGraph.update('active');
+    }
+
+    setText('graphPacketsPerSec', connRate);
+    setText('graphFlowsTotal',    flowsTotal.toLocaleString());
+    setText('graphThreatsPerSec', threatRate);
+    setText('graphBlockedTotal',  blockedTotal);
+    setText('graphTotalPackets',  totalConns);
+
+    const ratio = connRate > 0 ? ((threatRate / connRate) * 100).toFixed(1) : '0.0';
+    setText('graphThreatRatio', ratio + '%');
+
+    const threatCard = document.getElementById('gCardThreats');
+    if (threatCard) {
+        threatCard.style.background = currentThreats > 0 ? 'rgba(239,68,68,0.12)' : '';
+        threatCard.style.borderColor = currentThreats > 0 ? 'rgba(239,68,68,0.5)' : 'rgba(239,68,68,0.25)';
+    }
+
+    const banner  = document.getElementById('threatAlertBanner');
+    const alertMsg = document.getElementById('threatAlertMsg');
+    if (banner && alertMsg) {
+        if (currentThreats > 0) {
+            banner.style.display = 'block';
+            alertMsg.textContent = `${currentThreats} active threat(s) detected in current traffic`;
+        } else {
+            banner.style.display = 'none';
+        }
+    }
+}
+
+function renderCapturedFlows(data) {
+    const cs      = data.capture_status || {};
+    const badge   = document.getElementById('captureStatusBadge');
+    const statsEl = document.getElementById('captureStats');
+    const warn    = document.getElementById('captureWarning');
+
+    // ── Status badge ──
+    if (cs.error) {
+        badge.textContent = '● ERROR';
+        badge.style.color = 'var(--red)';
+        warn.style.display = 'block';
+        warn.textContent   = cs.error;
+        const statusEl = document.getElementById('flowChartStatus');
+        if (statusEl) { statusEl.textContent = '● ERROR'; statusEl.style.color = 'var(--red)'; }
+    } else if (cs.active) {
+        badge.textContent = '● LIVE';
+        badge.style.color = 'var(--green)';
+        warn.style.display = 'none';
+    } else {
+        badge.textContent = '● INACTIVE';
+        badge.style.color = 'var(--orange)';
+    }
+
+    if (cs.packets_seen !== undefined)
+        statsEl.textContent = `pkts=${cs.packets_seen.toLocaleString()}  flows=${(cs.flows_analysed||0).toLocaleString()}  active=${cs.active_flows||0}`;
+
+    // Keep global flows stat in sync
+    document.getElementById('flowsAnalysed').innerText = cs.flows_analysed || 0;
+
+    const flows      = data.captured_flows || [];
+    const totalFlows = cs.flows_analysed   || 0;
+
+    // ── Count attacks / benign from visible flow list ──
+    let attackCount = 0, benignCount = 0;
+    let tcp = 0, udp = 0;
+    const levels = { NORMAL: 0, LOW: 0, MEDIUM: 0, HIGH: 0, CRITICAL: 0 };
+    flows.forEach(f => {
+        const ml = f.ml || {};
+        if (ml.is_threat) attackCount++; else benignCount++;
+        if (f.protocol === 'TCP') tcp++; else if (f.protocol === 'UDP') udp++;
+        const lvl = ml.threat_level || 'NORMAL';
+        if (lvl in levels) levels[lvl]++;
+    });
+
+    // ── Stat cards ──
+    setText('capFlowPkts',   cs.packets_seen || 0);
+    setText('capFlowTotal',  totalFlows);
+    setText('capFlowAttack', attackCount);
+    setText('capFlowBenign', benignCount);
+
+    // ── Timeline chart — delta per interval ──
+    const newFlows   = Math.max(totalFlows   - _capPrevFlows,   0);
+    const newAttacks = Math.max(attackCount  - _capPrevAttacks, 0);
+    const newBenign  = Math.max(newFlows - newAttacks, 0);
+    _capPrevFlows   = totalFlows;
+    _capPrevAttacks = attackCount;
+
+    const tLabel = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    fLabels.push(tLabel);    fBenignData.push(newBenign); fAttackData.push(newAttacks);
+    if (fLabels.length     > MAX_FLOW_PTS) fLabels.shift();
+    if (fBenignData.length > MAX_FLOW_PTS) fBenignData.shift();
+    if (fAttackData.length > MAX_FLOW_PTS) fAttackData.shift();
+
+    if (flowTimeChart) {
+        flowTimeChart.data.labels            = [...fLabels];
+        flowTimeChart.data.datasets[0].data  = [...fBenignData];
+        flowTimeChart.data.datasets[1].data  = [...fAttackData];
+        flowTimeChart.update('active');
+    }
+
+    // ── Protocol doughnut ──
+    if (flowProtoChart) {
+        flowProtoChart.data.datasets[0].data = [tcp, udp];
+        flowProtoChart.update();
+    }
+
+    // ── Threat level bar ──
+    if (flowThreatChart) {
+        flowThreatChart.data.datasets[0].data = Object.values(levels);
+        flowThreatChart.update();
+    }
+
+    // ── Recent flows mini-table (last 8) ──
+    const container = document.getElementById('flowsList');
+    if (!flows.length) {
+        container.innerHTML = '<div class="empty">No flows captured yet — traffic will appear here as packets are analysed</div>';
+        return;
+    }
+    let html = '<table class="mini"><thead><tr><th>Time</th><th>Src</th><th>Dst</th><th>Proto</th><th>Pkts ↑/↓</th><th>Bytes</th><th>ML</th><th>Confidence</th></tr></thead><tbody>';
+    flows.slice(0, 8).forEach(f => {
+        const ml      = f.ml || {};
+        const isAtk   = ml.is_threat;
+        const pred    = ml.prediction || '—';
+        const conf    = ml.confidence ? ml.confidence.toFixed(1) + '%' : '—';
+        const rowStyle = isAtk ? 'background:rgba(239,68,68,0.07);' : '';
+        html += `<tr style="${rowStyle}">
+            <td class="mono">${escapeHtml(f.time)}</td>
+            <td class="mono ip">${escapeHtml(f.src_ip)}:${f.src_port}</td>
+            <td class="mono ip">${escapeHtml(f.dst_ip)}:${f.dst_port}</td>
+            <td>${escapeHtml(f.protocol)}</td>
+            <td>${f.fwd_pkts}/${f.bwd_pkts}</td>
+            <td>${f.total_bytes.toLocaleString()}</td>
+            <td><span class="ml-badge ${isAtk ? 'ml-attack' : 'ml-benign'}">${escapeHtml(pred)}</span></td>
+            <td class="mono">${conf}</td>
+        </tr>`;
+    });
+    html += '</tbody></table>';
+    container.innerHTML = html;
+}
+
+function renderMLPanel(data) {
+    if (!data.attack_distribution) return;
+    setText('totalRecords',  data.total_records || 0);
+    setText('attackSamples', data.attack_count  || 0);
+    if (attackChart) attackChart.destroy();
+    const ctx     = document.getElementById('attackChart').getContext('2d');
+    const palette = ['#ef4444','#f97316','#eab308','#10b981','#3b82f6','#8b5cf6','#ec4899','#06b6d4','#84cc16','#a78bfa','#fb923c','#34d399'];
+    const labels  = Object.keys(data.attack_distribution);
+    const colors  = labels.map((_, i) => palette[i % palette.length]);
+    attackChart = new Chart(ctx, {
+        type: 'pie',
+        data: { labels, datasets: [{ data: Object.values(data.attack_distribution), backgroundColor: colors, borderColor: 'rgba(5,9,26,0.6)', borderWidth: 2 }] },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+                legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 11 }, padding: 12 } },
+                tooltip: { backgroundColor: 'rgba(5,9,26,0.95)', titleColor: '#e2e8f0', bodyColor: '#94a3b8', borderColor: 'rgba(0,212,255,0.2)', borderWidth: 1 }
+            }
+        }
+    });
+}
+
+function setText(id, val) { const el = document.getElementById(id); if (el) el.innerText = val; }
+
+function renderLive(data) {
+    // TCP table
+    const tcpContainer = document.getElementById('tcpList');
+    if (data.tcp_sessions && data.tcp_sessions.length) {
+        let html = '<table class="mini"><thead><tr><th>Local</th><th>Remote</th><th>PID</th><th>Process</th><th>ML</th></tr></thead><tbody>';
+        data.tcp_sessions.forEach(s => {
+            const ml = s.ml;
+            const mlHtml = ml && ml.prediction
+                ? `<span class="ml-badge ${ml.prediction === 'ATTACK' ? 'ml-attack' : 'ml-benign'}">${ml.prediction}</span>` : '';
+            html += `<tr><td class="mono">${escapeHtml(s.local)}</td><td class="mono">${escapeHtml(s.remote)}</td><td>${escapeHtml(s.pid)}</td><td>${escapeHtml(s.process)}</td><td>${mlHtml}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        tcpContainer.innerHTML = html;
+    } else { tcpContainer.innerHTML = '<div class="empty">No TCP connections</div>'; }
+
+    // UDP table
+    const udpContainer = document.getElementById('udpList');
+    if (data.udp_endpoints && data.udp_endpoints.length) {
+        let html = '<table class="mini"><thead><tr><th>Local</th><th>PID</th><th>Process</th><th>ML</th></tr></thead><tbody>';
+        data.udp_endpoints.forEach(s => {
+            const ml = s.ml;
+            const mlHtml = ml && ml.prediction
+                ? `<span class="ml-badge ${ml.prediction === 'ATTACK' ? 'ml-attack' : 'ml-benign'}">${ml.prediction}</span>` : '';
+            html += `<tr><td class="mono">${escapeHtml(s.local)}</td><td>${escapeHtml(s.pid)}</td><td>${escapeHtml(s.process)}</td><td>${mlHtml}</td></tr>`;
+        });
+        html += '</tbody></table>';
+        udpContainer.innerHTML = html;
+    } else { udpContainer.innerHTML = '<div class="empty">No UDP endpoints</div>'; }
+
+    // Domains — incremental update (no full rebuild)
+    updateDomainList(data.domains || []);
+    const domainCountSpan = document.getElementById('domainCount');
+    if (domainCountSpan) domainCountSpan.textContent = data.total_domains || 0;
+
+    // TCP/UDP count badges
+    const tcpBadge = document.getElementById('tcpCountBadge');
+    const udpBadge = document.getElementById('udpCountBadge');
+    if (tcpBadge) tcpBadge.textContent = (data.total_tcp || 0) + ' conns';
+    if (udpBadge) udpBadge.textContent = (data.total_udp || 0) + ' endpoints';
+
+    // Stat counters
+    setText('totalTcp',    data.total_tcp || 0);
+    setText('totalDom',    data.total_domains || 0);
+    setText('blockedCount',data.blocked_count || 0);
+    const threatCount =
+        (data.tcp_sessions  || []).filter(s => s.ml && s.ml.prediction === 'ATTACK').length +
+        (data.udp_endpoints || []).filter(s => s.ml && s.ml.prediction === 'ATTACK').length +
+        (data.capture_threats || 0);
+    setText('threatCount', threatCount);
+
+    // Threats tab
+    const threatContainer = document.getElementById('threatList');
+    const threats = [];
+    (data.tcp_sessions  || []).forEach(s => { if (s.ml && s.ml.prediction === 'ATTACK') threats.push(`TCP ${s.remote} — Level: ${s.ml.threat_level}`); });
+    (data.udp_endpoints || []).forEach(s => { if (s.ml && s.ml.prediction === 'ATTACK') threats.push(`UDP ${s.local} — Level: ${s.ml.threat_level}`); });
+    (data.captured_flows || []).forEach(f => {
+        if (f.ml && f.ml.is_threat) {
+            const conf = f.ml.confidence ? ` | Conf: ${parseFloat(f.ml.confidence).toFixed(1)}%` : '';
+            threats.push(`[${f.time}] FLOW ${f.src_ip}:${f.src_port} → ${f.dst_ip}:${f.dst_port} (${f.protocol}) — ${f.ml.threat_level}${conf}`);
+        }
+    });
+    (data.blocked_ips   || []).slice(0, 5).forEach(ip => threats.push(`🚫 WAF blocked ${ip.ip} | hits=${ip.count} | reason=${ip.last_reason}`));
+    (data.blocked_network_ips || []).slice(0, 5).forEach(ip => threats.push(`🛡️ IPS blocked ${ip.ip} | hits=${ip.count} | reason=${ip.reason}`));
+    threatContainer.innerHTML = threats.length
+        ? threats.map(t => `<div class="event"><span style="color:var(--red);">⚠</span> ${escapeHtml(t)}</div>`).join('')
+        : '<div class="empty">No threats detected ✅</div>';
+
+    // Training tab
+    if (data.ml) {
+        const ml = data.ml;
+        const mlStatusEl = document.getElementById('mlStatus');
+        if (mlStatusEl) mlStatusEl.innerHTML = ml.model_loaded
+            ? `<span style="color:var(--green);">✅ Model loaded</span>`
+            : `<span style="color:var(--red);">⚠️ ${ml.load_error || 'No model'}</span>`;
+        const mlDsEl = document.getElementById('mlDatasetInfo');
+        if (mlDsEl) mlDsEl.innerHTML = ml.dataset_exists
+            ? `📁 <span style="font-family:'JetBrains Mono',monospace;font-size:11px;">${ml.dataset_path}</span>`
+            : '<span style="color:var(--red);">❌ Dataset file missing</span>';
+
+        setText('metricAccuracy',  ml.accuracy  || '—');
+        setText('metricF1',        ml.f1        ? parseFloat(ml.f1).toFixed(4)        : '—');
+        setText('metricPrecision', ml.precision ? parseFloat(ml.precision).toFixed(4) : '—');
+        setText('metricRecall',    ml.recall    ? parseFloat(ml.recall).toFixed(4)    : '—');
+        setText('accuracy',        ml.accuracy  || 'N/A');
+
+        setText('infoModelName', ml.model_name || 'Gradient Boosting');
+        setText('infoFeatures',  ml.feature_count ? ml.feature_count + ' features' : '—');
+        setText('infoStatus',    ml.model_loaded ? 'Loaded ✅' : 'Not loaded');
+
+        setText('infoTotalRecords',  data.total_records ? data.total_records.toLocaleString() : '—');
+        setText('infoAttackSamples', data.attack_count  ? data.attack_count.toLocaleString()  : '—');
+        const benign = (data.total_records || 0) - (data.attack_count || 0);
+        setText('infoBenignSamples', benign > 0 ? benign.toLocaleString() : '—');
+        const atkTypes = data.attack_distribution ? Object.keys(data.attack_distribution).length : 0;
+        setText('infoAttackTypes',   atkTypes || '—');
+
+        const logEl = document.getElementById('mlLog');
+        if (logEl) {
+            logEl.innerText = (ml.training_log_tail || []).join('\n') || 'No training yet — click Train to start.';
+            logEl.scrollTop = logEl.scrollHeight;
+        }
+
+        const stateTag = document.getElementById('trainStateTag');
+        if (stateTag) {
+            const stateMap = {
+                idle:    ['IDLE',     'rgba(255,255,255,0.04)', '#475569', 'rgba(255,255,255,0.08)'],
+                running: ['RUNNING',  'rgba(0,212,255,0.1)',   '#00d4ff', 'rgba(0,212,255,0.3)'],
+                done:    ['DONE ✅',  'rgba(16,185,129,0.1)',  '#10b981', 'rgba(16,185,129,0.3)'],
+                error:   ['ERROR ❌', 'rgba(239,68,68,0.1)',   '#ef4444', 'rgba(239,68,68,0.3)'],
+            };
+            const [label, bg, color, border] = stateMap[ml.training_state] || stateMap.idle;
+            stateTag.textContent = label;
+            stateTag.style.background = bg;
+            stateTag.style.color = color;
+            stateTag.style.borderColor = border;
+        }
+
+        const trainBtn = document.getElementById('trainBtn');
+        if (trainBtn) trainBtn.disabled = (ml.training_state === 'running') || !ml.dataset_exists;
+    }
+
+    renderMLPanel(data);
+    renderCapturedFlows(data);
+    calculateAndUpdateGraph(data);
+}
+
+function escapeHtml(s) {
+    if (!s) return '';
+    return String(s).replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function startTraining() {
+    const msgEl    = document.getElementById('trainMsg');
+    const logEl    = document.getElementById('mlLog');
+    const progWrap = document.getElementById('trainProgressWrap');
+    const progBar  = document.getElementById('trainProgressBar');
+    const stateTag = document.getElementById('trainStateTag');
+    const trainBtn = document.getElementById('trainBtn');
+
+    if (trainBtn) trainBtn.disabled = true;
+    if (msgEl)    msgEl.textContent = 'Submitting training request…';
+    if (progWrap) progWrap.style.display = 'block';
+    if (progBar)  progBar.style.width = '5%';
+
+    fetch('/api/ml/train', { method: 'POST' })
+        .then(r => r.json())
+        .then(resp => {
+            if (!resp.ok) {
+                if (msgEl)    msgEl.textContent = '❌ ' + (resp.error || 'Failed to start');
+                if (trainBtn) trainBtn.disabled = false;
+                if (progWrap) progWrap.style.display = 'none';
+                return;
+            }
+            if (msgEl)    msgEl.textContent = 'Training in progress…';
+            if (stateTag) { stateTag.textContent = 'RUNNING'; stateTag.style.background = 'rgba(0,212,255,0.1)'; stateTag.style.color = '#00d4ff'; stateTag.style.borderColor = 'rgba(0,212,255,0.3)'; }
+
+            let progress = 10;
+            const poll = setInterval(() => {
+                progress = Math.min(progress + (90 - progress) * 0.08, 92);
+                if (progBar) progBar.style.width = progress + '%';
+
+                fetch('/api/ml/status').then(r => r.json()).then(ml => {
+                    if (logEl) { logEl.innerText = (ml.training_log_tail || []).join('\n') || 'Running…'; logEl.scrollTop = logEl.scrollHeight; }
+                    if (ml.training_state !== 'running') {
+                        clearInterval(poll);
+                        const done = ml.training_state === 'done';
+                        if (progBar)  { progBar.style.width = '100%'; progBar.style.background = done ? 'var(--green)' : 'var(--red)'; }
+                        if (stateTag) {
+                            stateTag.textContent  = done ? 'DONE ✅' : 'ERROR ❌';
+                            stateTag.style.background  = done ? 'rgba(16,185,129,0.1)'  : 'rgba(239,68,68,0.1)';
+                            stateTag.style.color        = done ? 'var(--green)' : 'var(--red)';
+                            stateTag.style.borderColor  = done ? 'rgba(16,185,129,0.3)' : 'rgba(239,68,68,0.3)';
+                        }
+                        if (msgEl)    msgEl.textContent = done ? '✅ Training complete! Metrics updated.' : '❌ Training failed — see log.';
+                        if (trainBtn) trainBtn.disabled = false;
+                        setTimeout(() => {
+                            if (progWrap) progWrap.style.display = 'none';
+                            if (progBar)  progBar.style.background = 'linear-gradient(90deg, var(--cyan), var(--purple))';
+                        }, 3000);
+                    }
+                }).catch(() => {});
+            }, 2000);
+        })
+        .catch(e => {
+            if (msgEl)    msgEl.textContent = 'Network error: ' + e;
+            if (trainBtn) trainBtn.disabled = false;
+            if (progWrap) progWrap.style.display = 'none';
+        });
+}
+
+initLiveGraph();
+initFlowCharts();
+
+/* ─── Browser Push Notifications ─── */
+const BrowserAlert = (function () {
+    let _permitted = false;
+    let _prevTcp = 0;
+    let _prevThreats = 0;
+    let _prevBlocked = 0;
+    let _baselineTcp = null;        // set after first few samples
+    let _tcpHistory = [];
+    const SPIKE_PCT = 50;           // fire if tcp jumps >50% above 60-s avg
+    const HISTORY_MAX = 30;         // ~60s at 2s poll
+    let _cooldowns = {};            // event-type → last-fired timestamp
+
+    function _canFire(key, secs) {
+        const now = Date.now();
+        if (_cooldowns[key] && now - _cooldowns[key] < secs * 1000) return false;
+        _cooldowns[key] = now;
+        return true;
+    }
+
+    function _push(title, body, icon) {
+        if (!_permitted) return;
+        try {
+            const n = new Notification(title, {
+                body,
+                icon: icon || '/static/favicon.ico',
+                badge: '/static/favicon.ico',
+                tag: title,          // replaces previous notification with same title
+                renotify: true,
+            });
+            n.onclick = () => { window.focus(); n.close(); };
+        } catch (e) {}
+    }
+
+    function _updateIndicator() {
+        const el = document.getElementById('notifStatusBadge');
+        if (!el) return;
+        if (!('Notification' in window)) {
+            el.textContent = '🚫 Not supported in this browser';
+            el.style.color = 'var(--muted)';
+            return;
+        }
+        if (Notification.permission === 'granted') {
+            el.textContent = '✅ Browser notifications ON';
+            el.style.color = 'var(--green)';
+            _permitted = true;
+        } else if (Notification.permission === 'denied') {
+            el.textContent = '🚫 Blocked — allow in browser settings';
+            el.style.color = 'var(--red)';
+        } else {
+            el.textContent = '⏳ Click Enable to allow';
+            el.style.color = 'var(--orange)';
+        }
+    }
+
+    function requestPermission() {
+        if (!('Notification' in window)) return;
+        Notification.requestPermission().then(p => {
+            _permitted = p === 'granted';
+            _updateIndicator();
+            if (_permitted) {
+                _push('Threat Intel AI', 'Browser notifications are now active. You will be alerted on spikes and threats.');
+            }
+        });
+    }
+
+    // Auto-request on load (browser will only show the prompt once)
+    if ('Notification' in window && Notification.permission === 'default') {
+        setTimeout(requestPermission, 1500);
+    } else if ('Notification' in window && Notification.permission === 'granted') {
+        _permitted = true;
+    }
+
+    function check(data) {
+        if (!_permitted) return;
+
+        const tcpNow     = data.total_tcp     || 0;
+        const threatsNow = (data.capture_threats || 0) +
+                           (data.tcp_sessions  || []).filter(s => s.ml && s.ml.prediction === 'ATTACK').length;
+        const blockedNow = data.blocked_count || 0;
+
+        // Rolling average for spike detection
+        _tcpHistory.push(tcpNow);
+        if (_tcpHistory.length > HISTORY_MAX) _tcpHistory.shift();
+        const avg = _tcpHistory.reduce((a, b) => a + b, 0) / _tcpHistory.length;
+
+        // TCP spike
+        if (_tcpHistory.length >= 5 && avg > 0 && tcpNow > avg * (1 + SPIKE_PCT / 100)) {
+            const delta = Math.round(tcpNow - avg);
+            if (_canFire('spike_tcp', 60)) {
+                _push(
+                    '⚠️ Network Spike Detected',
+                    `TCP connections jumped to ${tcpNow} (+${delta} above ${Math.round(avg)} avg)`
+                );
+            }
+        }
+
+        // New threats appeared
+        if (threatsNow > _prevThreats && _prevThreats >= 0) {
+            const newCount = threatsNow - _prevThreats;
+            if (newCount > 0 && _canFire('threat', 30)) {
+                _push(
+                    '🚨 Threat Detected',
+                    `${newCount} new attack flow${newCount > 1 ? 's' : ''} flagged by ML (total: ${threatsNow})`
+                );
+            }
+        }
+
+        // New IP blocked
+        if (blockedNow > _prevBlocked && _prevBlocked >= 0) {
+            const newBlocks = blockedNow - _prevBlocked;
+            if (newBlocks > 0 && _canFire('blocked', 20)) {
+                _push(
+                    '🚫 IP Blocked',
+                    `${newBlocks} IP${newBlocks > 1 ? 's' : ''} auto-blocked by IPS firewall (total: ${blockedNow})`
+                );
+            }
+        }
+
+        _prevTcp     = tcpNow;
+        _prevThreats = threatsNow;
+        _prevBlocked = blockedNow;
+    }
+
+    return { check, requestPermission, updateIndicator: _updateIndicator };
+})();
+
+socket.on('live', (data) => { renderLive(data); BrowserAlert.check(data); });
+// Update indicator once DOM is ready
+setTimeout(() => BrowserAlert.updateIndicator(), 500);
+
+/* ─── Alerts tab ─── */
+(function () {
+    const SEV_COLOURS = { INFO:'var(--cyan)', WARNING:'var(--orange)', HIGH:'var(--red)', CRITICAL:'#ff0000' };
+    const SEV_BG      = { INFO:'rgba(0,212,255,0.08)', WARNING:'rgba(249,115,22,0.08)', HIGH:'rgba(239,68,68,0.1)', CRITICAL:'rgba(127,0,0,0.15)' };
+    const CHANNEL_ICONS = { telegram:'✈️', discord:'🎮', email:'📧' };
+    let _loaded = false;
+
+    function _esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+
+    function loadAlertsConfig() {
+        fetch('/api/alerts/config').then(r => r.json()).then(cfg => {
+            _s('tgEnabled',        'checked', !!cfg.telegram_enabled);
+            _s('tgToken',          'value',   cfg.telegram_token      || '');
+            _s('tgChatId',         'value',   cfg.telegram_chat_id    || '');
+            _s('dcEnabled',        'checked', !!cfg.discord_enabled);
+            _s('dcWebhook',        'value',   cfg.discord_webhook_url || '');
+            _s('emEnabled',        'checked', !!cfg.email_enabled);
+            _s('emHost',           'value',   cfg.email_smtp_host     || 'smtp.gmail.com');
+            _s('emPort',           'value',   cfg.email_smtp_port     || 587);
+            _s('emUser',           'value',   cfg.email_username      || '');
+            // Never put the masked password into the input — show placeholder instead
+            (function() {
+                const p = document.getElementById('emPass');
+                if (!p) return;
+                p.value = '';
+                if (cfg.email_password) {
+                    p.placeholder = '(saved — leave blank to keep current)';
+                    p.dataset.hasSaved = '1';
+                } else {
+                    p.placeholder = 'xxxx xxxx xxxx xxxx';
+                    p.dataset.hasSaved = '0';
+                }
+            })();
+            _s('emTo',             'value',   cfg.email_to            || '');
+            _s('emCooldown',       'value',   cfg.email_cooldown      ?? 120);
+            _s('emOnSpike',        'checked', cfg.email_on_spike      !== false);
+            _s('emOnThreat',       'checked', cfg.email_on_threat     !== false);
+            _s('emOnBlock',        'checked', cfg.email_on_block      !== false);
+            _s('emOnSustained',    'checked', cfg.email_on_sustained  !== false);
+            _s('emCriticalBypass', 'checked', cfg.email_critical_bypass !== false);
+            _s('alMaster',         'checked', cfg.master_enabled      !== false);
+            _s('alSpike',          'checked', cfg.alert_on_spike      !== false);
+            _s('alThreat',         'checked', cfg.alert_on_threat     !== false);
+            _s('alBlock',          'checked', cfg.alert_on_block      !== false);
+            _s('alSustained',      'checked', cfg.alert_on_sustained  !== false);
+            _s('alStdMul',         'value',   cfg.spike_std_multiplier ?? 2);
+            _s('alCooldown',       'value',   cfg.cooldown_seconds     ?? 60);
+            _s('alMinSev',         'value',   cfg.min_severity         || 'WARNING');
+            const mv = document.getElementById('alStdMulVal');
+            if (mv) mv.textContent = (cfg.spike_std_multiplier ?? 2) + 'σ';
+        }).catch(() => {});
+    }
+
+    function refreshEmailStats() {
+        fetch('/api/alerts/email-stats').then(r => r.json()).then(s => {
+            const q = document.getElementById('emQueued');
+            const sent = document.getElementById('emSent');
+            const fail = document.getElementById('emFailed');
+            if (q)    q.textContent    = s.queued  ?? 0;
+            if (sent) sent.textContent = s.sent    ?? 0;
+            if (fail) fail.textContent = s.failed  ?? 0;
+        }).catch(() => {});
+    }
+
+    function _s(id, prop, val) {
+        const el = document.getElementById(id);
+        if (el) el[prop] = val;
+    }
+
+    function _g(id, prop) {
+        const el = document.getElementById(id);
+        return el ? el[prop] : null;
+    }
+
+    function loadAlertLog() {
+        fetch('/api/alerts/log').then(r => r.json()).then(data => {
+            const log = data.log || [];
+            const el  = document.getElementById('alertHistoryList');
+            const cnt = document.getElementById('alHistCount');
+            if (cnt) cnt.textContent = log.length ? `(${log.length})` : '';
+            if (!el) return;
+            if (!log.length) {
+                el.innerHTML = '<div class="empty" style="padding:28px;">No alerts yet — channels will fire automatically when threats or spikes are detected.</div>';
+                return;
+            }
+            el.innerHTML = log.map(a => {
+                const col  = SEV_COLOURS[a.severity] || 'var(--muted)';
+                const bg   = SEV_BG[a.severity]      || 'transparent';
+                const chs  = (a.channels || []).map(c => `<span style="font-size:9px;background:rgba(255,255,255,0.06);border-radius:4px;padding:1px 5px;">${CHANNEL_ICONS[c]||''} ${c}</span>`).join(' ');
+                const body = _esc(a.body).replace(/\n/g, '<br>');
+                return `<div class="event" style="background:${bg};border-left:3px solid ${col};padding-left:12px;">
+                    <div style="display:flex;align-items:center;gap:8px;margin-bottom:3px;">
+                        <span class="time">${a.time}</span>
+                        <span style="color:${col};font-weight:700;font-size:10px;letter-spacing:0.5px;">${_esc(a.severity)}</span>
+                        <span style="color:var(--text);font-weight:600;">${_esc(a.title)}</span>
+                        <span style="margin-left:auto;display:flex;gap:4px;">${chs}</span>
+                    </div>
+                    <div style="color:var(--muted);font-size:11px;">${body}</div>
+                </div>`;
+            }).join('');
+        }).catch(() => {});
+    }
+
+    window.saveAlertsConfig = function () {
+        const btn = document.getElementById('alSaveBtn');
+        const msg = document.getElementById('alertSaveMsg');
+        if (btn) btn.disabled = true;
+        const payload = {
+            telegram_enabled:      _g('tgEnabled','checked'),
+            telegram_token:        _g('tgToken','value'),
+            telegram_chat_id:      _g('tgChatId','value'),
+            discord_enabled:       _g('dcEnabled','checked'),
+            discord_webhook_url:   _g('dcWebhook','value'),
+            email_enabled:         _g('emEnabled','checked'),
+            email_smtp_host:       _g('emHost','value'),
+            email_smtp_port:       parseInt(_g('emPort','value'),10),
+            email_username:        _g('emUser','value'),
+            email_password:        (function() { const p = document.getElementById('emPass'); if (!p || (p.value === '' && p.dataset.hasSaved === '1')) return '__KEEP__'; return p.value; })(),
+            email_to:              _g('emTo','value'),
+            email_cooldown:        parseInt(_g('emCooldown','value'),10) || 120,
+            email_on_spike:        _g('emOnSpike','checked'),
+            email_on_threat:       _g('emOnThreat','checked'),
+            email_on_block:        _g('emOnBlock','checked'),
+            email_on_sustained:    _g('emOnSustained','checked'),
+            email_critical_bypass: _g('emCriticalBypass','checked'),
+            master_enabled:        _g('alMaster','checked'),
+            alert_on_spike:        _g('alSpike','checked'),
+            alert_on_threat:       _g('alThreat','checked'),
+            alert_on_block:        _g('alBlock','checked'),
+            alert_on_sustained:    _g('alSustained','checked'),
+            spike_std_multiplier:  parseFloat(_g('alStdMul','value')),
+            cooldown_seconds:      parseInt(_g('alCooldown','value'),10),
+            min_severity:          _g('alMinSev','value'),
+        };
+        fetch('/api/alerts/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
+            .then(r => r.json())
+            .then(d => {
+                if (msg) { msg.textContent = d.ok ? '✅ Saved!' : 'Error: '+d.error; msg.style.color = d.ok ? 'var(--green)' : 'var(--red)'; }
+                setTimeout(() => { if (msg) msg.textContent = ''; }, 3000);
+            })
+            .catch(() => { if (msg) { msg.textContent = 'Save failed'; msg.style.color = 'var(--red)'; } })
+            .finally(() => { if (btn) btn.disabled = false; });
+    };
+
+    window.runEmailDiagnostic = function () {
+        const btn   = document.getElementById('emDiagBtn');
+        const panel = document.getElementById('emDiagPanel');
+        const steps = document.getElementById('emDiagSteps');
+        if (!panel || !steps) return;
+
+        if (btn) btn.disabled = true;
+        panel.style.display = 'block';
+        steps.innerHTML = '<div style="color:var(--muted);font-size:12px;padding:4px 0;">Running diagnostics… this may take up to 15 seconds</div>';
+
+        const payload = {
+            email_smtp_host: _g('emHost','value'),
+            email_smtp_port: parseInt(_g('emPort','value'),10),
+            email_username:  _g('emUser','value'),
+            email_password:  (function() { const p = document.getElementById('emPass'); if (!p || (p.value === '' && p.dataset.hasSaved === '1')) return '__KEEP__'; return p.value; })(),
+            email_to:        _g('emTo','value'),
+        };
+
+        fetch('/api/alerts/email-diagnose', {
+            method:'POST',
+            headers:{'Content-Type':'application/json'},
+            body: JSON.stringify(payload)
+        })
+        .then(r => r.json())
+        .then(data => {
+            const rows = (data.steps || []).map(s => {
+                const icon   = s.ok ? '✅' : '❌';
+                const colour = s.ok ? 'var(--green)' : 'var(--red)';
+                const bg     = s.ok ? 'rgba(16,185,129,0.06)' : 'rgba(239,68,68,0.08)';
+                const border = s.ok ? 'rgba(16,185,129,0.2)' : 'rgba(239,68,68,0.25)';
+                return `<div style="display:flex;align-items:flex-start;gap:10px;background:${bg};border:1px solid ${border};border-radius:8px;padding:10px 13px;">
+                    <span style="font-size:16px;line-height:1.2;">${icon}</span>
+                    <div>
+                        <div style="font-weight:700;font-size:12px;color:${colour};margin-bottom:2px;">${_esc(s.step)}</div>
+                        <div style="font-size:11px;color:var(--muted);line-height:1.6;">${_esc(s.detail)}</div>
+                    </div>
+                </div>`;
+            });
+            steps.innerHTML = rows.join('') || '<div style="color:var(--muted);">No results</div>';
+
+            if (data.ok) {
+                steps.innerHTML += `<div style="background:rgba(16,185,129,0.1);border:1px solid rgba(16,185,129,0.3);border-radius:8px;padding:11px 14px;color:var(--green);font-weight:600;font-size:13px;text-align:center;margin-top:4px;">
+                    ✅ All steps passed — check your inbox (and spam folder) for the test email
+                </div>`;
+            }
+        })
+        .catch(e => {
+            steps.innerHTML = `<div style="color:var(--red);padding:8px;">Request failed: ${e}</div>`;
+        })
+        .finally(() => { if (btn) btn.disabled = false; });
+    };
+
+    window.testChannel = function (channel) {
+        const msg = document.getElementById('alertSaveMsg');
+        if (msg) { msg.textContent = `Sending test to ${channel}…`; msg.style.color = 'var(--muted)'; }
+        fetch('/api/alerts/test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({channel})})
+            .then(r => r.json())
+            .then(d => {
+                if (msg) {
+                    msg.textContent = d.ok ? `✅ ${d.message}` : `❌ ${d.error}`;
+                    msg.style.color = d.ok ? 'var(--green)' : 'var(--red)';
+                }
+                loadAlertLog();
+                setTimeout(() => { if (msg) msg.textContent = ''; }, 4000);
+            })
+            .catch(() => { if (msg) { msg.textContent = 'Request failed'; msg.style.color = 'var(--red)'; } });
+    };
+
+    document.getElementById('alertsTabBtn').addEventListener('click', () => {
+        if (!_loaded) { _loaded = true; loadAlertsConfig(); }
+        loadAlertLog();
+        refreshEmailStats();
+    });
+
+    setInterval(() => {
+        if (document.getElementById('alerts')?.classList.contains('active')) {
+            loadAlertLog();
+            refreshEmailStats();
+        }
+    }, 5000);
+})();
+
+/* ─── Domain list — incremental, smooth, with favicons ─── */
+(function () {
+    // Track which (domain+ip) keys are already in the DOM
+    const _rendered = new Set();
+    let   _allCards = [];   // [{key, domain, ip, time, el}] for search filtering
+    let   _filter   = '';
+
+    const TAGS = {
+        google:  ['google.', 'googleapis.', 'gstatic.', 'gmail.', 'youtube.', 'googlevideo.', 'ggpht.', 'googleusercontent.'],
+        ms:      ['microsoft.', 'windows.', 'azure.', 'office.', 'bing.', 'msn.', 'live.', 'outlook.', 'xbox.'],
+        social:  ['facebook.', 'fb.', 'instagram.', 'twitter.', 'x.com', 'tiktok.', 'snapchat.', 'linkedin.', 'reddit.', 'discord.', 'whatsapp.'],
+        stream:  ['netflix.', 'spotify.', 'twitch.', 'hbo.', 'disneyplus.', 'primevideo.', 'soundcloud.', 'deezer.'],
+        cdn:     ['cloudflare.', 'fastly.', 'akamai.', 'amazonaws.', 'cdn.', 'cloudfront.', 'jsdelivr.', 'unpkg.'],
+        ad:      ['doubleclick.', 'adnxs.', 'googlesyndication.', 'analytics.', 'ads.', 'tracking.', 'telemetry.', 'metric.'],
+    };
+
+    function _classify(domain) {
+        const d = domain.toLowerCase();
+        for (const [tag, patterns] of Object.entries(TAGS)) {
+            if (patterns.some(p => d.includes(p))) return tag;
+        }
+        return '';
+    }
+
+    const TAG_HTML = {
+        google: '<span class="domain-tag tag-google">Google</span>',
+        ms:     '<span class="domain-tag tag-ms">Microsoft</span>',
+        social: '<span class="domain-tag tag-social">Social</span>',
+        stream: '<span class="domain-tag tag-stream">Streaming</span>',
+        cdn:    '<span class="domain-tag tag-cdn">CDN</span>',
+        ad:     '<span class="domain-tag tag-ad">Tracker</span>',
+    };
+
+    const TAG_COLOUR = {
+        google:'#60a5fa', ms:'#22d3ee', social:'#a78bfa',
+        stream:'#fdba74', cdn:'#6ee7b7', ad:'#fca5a5', '':'var(--green)',
+    };
+
+    function _favicon(domain) {
+        const root = domain.split('.').slice(-2).join('.');
+        return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(root)}&sz=32`;
+    }
+
+    function _makeCard(d) {
+        const tag     = _classify(d.domain);
+        const tagHtml = TAG_HTML[tag] || '';
+        const colour  = TAG_COLOUR[tag] || 'var(--green)';
+        const el      = document.createElement('div');
+        el.className  = 'domain-card';
+        el.innerHTML  = `
+            <img class="domain-favicon" src="${_favicon(d.domain)}"
+                 onerror="this.style.display='none'" loading="lazy" alt="">
+            <span class="domain-name" style="color:${colour};" title="${escapeHtml(d.domain)}">${escapeHtml(d.domain)}</span>
+            ${tagHtml}
+            <span class="domain-ip">${escapeHtml(d.resolved || '')}</span>
+            <span class="domain-time">${escapeHtml(d.time || '')}</span>`;
+        return el;
+    }
+
+    window.updateDomainList = function (domains) {
+        const container = document.getElementById('domainList');
+        const emptyMsg  = document.getElementById('domainEmptyMsg');
+        if (!container) return;
+
+        if (!domains.length) {
+            if (!_rendered.size) {
+                if (emptyMsg) emptyMsg.style.display = '';
+            }
+            return;
+        }
+        if (emptyMsg) emptyMsg.style.display = 'none';
+
+        // Prepend only new entries (server sends newest-first)
+        let added = 0;
+        for (const d of domains) {
+            const key = d.domain + '|' + (d.resolved || '');
+            if (_rendered.has(key)) continue;
+            _rendered.add(key);
+
+            const el = _makeCard(d);
+            // Hide if filtered
+            if (_filter && !d.domain.toLowerCase().includes(_filter)) {
+                el.style.display = 'none';
+            }
+            container.insertBefore(el, container.firstChild);
+            _allCards.unshift({ key, domain: d.domain, el });
+            added++;
+        }
+
+        // Cap DOM size to avoid memory growth
+        if (_allCards.length > 300) {
+            const excess = _allCards.splice(200);
+            excess.forEach(c => { c.el.remove(); _rendered.delete(c.key); });
+        }
+    };
+
+    window.filterDomains = function (val) {
+        _filter = val.trim().toLowerCase();
+        _allCards.forEach(c => {
+            c.el.style.display = (!_filter || c.domain.toLowerCase().includes(_filter)) ? '' : 'none';
+        });
+    };
+
+    window.clearDomainList = function () {
+        _rendered.clear();
+        _allCards = [];
+        _filter   = '';
+        const container = document.getElementById('domainList');
+        const emptyMsg  = document.getElementById('domainEmptyMsg');
+        const search    = document.getElementById('dnsSearch');
+        if (container) {
+            while (container.firstChild && container.firstChild !== emptyMsg) {
+                container.removeChild(container.firstChild);
+            }
+        }
+        if (emptyMsg)  emptyMsg.style.display = '';
+        if (search)    search.value = '';
+        const cnt = document.getElementById('domainCount');
+        if (cnt) cnt.textContent = '0';
+    };
+})();
+
+/* ─── Device Info tab ─── */
+const WELL_KNOWN_PORTS = {
+    20:'FTP Data', 21:'FTP', 22:'SSH', 23:'Telnet', 25:'SMTP',
+    53:'DNS', 67:'DHCP Server', 68:'DHCP Client', 80:'HTTP',
+    110:'POP3', 135:'RPC', 137:'NetBIOS', 139:'NetBIOS',
+    143:'IMAP', 161:'SNMP', 443:'HTTPS', 445:'SMB',
+    465:'SMTPS', 514:'Syslog', 546:'DHCPv6 Client',
+    547:'DHCPv6 Server', 587:'SMTP Submit', 631:'IPP/CUPS',
+    993:'IMAPS', 995:'POP3S', 1433:'SQL Server', 1900:'UPnP',
+    3306:'MySQL', 3389:'RDP', 5000:'Flask Dev', 5353:'mDNS',
+    5357:'WSD', 8080:'HTTP Alt', 8443:'HTTPS Alt', 27017:'MongoDB',
+};
+
+let _diAutoInterval = null;
+
+function _fmt(n, unit) {
+    if (n === null || n === undefined) return '—';
+    return Number(n).toLocaleString() + (unit ? ' ' + unit : '');
+}
+
+function _speedFmt(kbps) {
+    if (kbps >= 1024) return (kbps / 1024).toFixed(1) + ' MB/s';
+    return kbps.toFixed(1) + ' KB/s';
+}
+
+function renderDeviceInfo(d) {
+    const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val ?? '—'; };
+
+    set('diTimestamp', d.timestamp);
+    set('diHostname',  d.hostname);
+    set('diOS',        d.os);
+    set('diMachine',   d.machine);
+    set('diProcessor', d.processor || d.machine);
+    set('diPython',    d.python_version);
+    set('diLocalIP',   d.local_ip);
+    set('diPublicIP',  d.public_ip || 'Fetching…');
+    set('diGateway',   d.gateway);
+    set('diDNS',       (d.dns_servers || []).join('  ·  ') || '—');
+    set('diDown',      _speedFmt(d.download_kbps || 0));
+    set('diUp',        _speedFmt(d.upload_kbps   || 0));
+    set('diRecv',      (d.total_recv_gb || 0).toFixed(2) + ' GB');
+    set('diSent',      (d.total_sent_gb || 0).toFixed(2) + ' GB');
+
+    // Interfaces
+    const ifaces = d.interfaces || [];
+    const tbody = document.getElementById('diIfaceTable');
+    if (tbody) {
+        if (!ifaces.length) {
+            tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:16px;">No interfaces found</td></tr>';
+        } else {
+            tbody.innerHTML = ifaces.map(i => {
+                const up = i.status === 'UP';
+                const statusHtml = `<span style="font-size:10px;font-weight:700;padding:2px 8px;border-radius:6px;background:${up ? 'rgba(16,185,129,0.12)' : 'rgba(100,116,139,0.12)'};color:${up ? 'var(--green)' : 'var(--muted)'};border:1px solid ${up ? 'rgba(16,185,129,0.3)' : 'rgba(100,116,139,0.2)'};">${i.status}</span>`;
+                const speed = i.speed_mb ? `${i.speed_mb} Mbps` : '—';
+                const errors = (i.err_in || 0) + (i.err_out || 0);
+                const errHtml = errors > 0 ? `<span style="color:var(--red);">${errors}</span>` : '<span style="color:var(--muted);">0</span>';
+                return `<tr>
+                    <td style="font-weight:600;color:var(--text);">${escapeHtml(i.name)}</td>
+                    <td>${statusHtml}</td>
+                    <td class="mono ip">${escapeHtml(i.ipv4)}</td>
+                    <td class="mono" style="color:var(--muted);font-size:10px;">${escapeHtml(i.mac)}</td>
+                    <td class="mono" style="color:var(--muted);">${escapeHtml(speed)}</td>
+                    <td class="mono" style="color:var(--cyan);">${_fmt(i.recv_mb)}</td>
+                    <td class="mono" style="color:var(--purple);">${_fmt(i.sent_mb)}</td>
+                    <td>${errHtml}</td>
+                </tr>`;
+            }).join('');
+        }
+    }
+
+    // Listening ports
+    const ports  = d.listening_ports || [];
+    const ptbody = document.getElementById('diPortTable');
+    if (ptbody) {
+        if (!ports.length) {
+            ptbody.innerHTML = '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:16px;">No listening ports found</td></tr>';
+        } else {
+            ptbody.innerHTML = ports.map(p => {
+                const known  = WELL_KNOWN_PORTS[p.port] || '';
+                const isWell = p.port <= 1024;
+                const portColor = isWell ? 'var(--orange)' : 'var(--text)';
+                return `<tr>
+                    <td><span class="mono" style="color:var(--cyan);font-size:10px;font-weight:700;">${escapeHtml(p.proto)}</span></td>
+                    <td class="mono" style="color:${portColor};font-weight:700;">${p.port}</td>
+                    <td style="color:var(--text);">${escapeHtml(p.process)}</td>
+                    <td style="color:var(--muted);font-size:11px;">${escapeHtml(known)}</td>
+                </tr>`;
+            }).join('');
+        }
+    }
+}
+
+window.loadDeviceInfo = function (force) {
+    const btn = document.getElementById('diRefreshBtn');
+    if (btn) btn.disabled = true;
+    fetch('/api/device-info')
+        .then(r => r.json())
+        .then(d => { renderDeviceInfo(d); })
+        .catch(() => {})
+        .finally(() => { if (btn) btn.disabled = false; });
+};
+
+// Auto-refresh every 5s while tab is visible
+setInterval(() => {
+    if (document.getElementById('deviceinfo')?.classList.contains('active')) {
+        loadDeviceInfo();
+    }
+}, 5000);
+
+// ── History tab ──────────────────────────────────────────────────────────────
+function loadHistory() {
+    fetch('/api/history/stats?hours=24').then(r => r.json()).then(d => {
+        document.getElementById('histFlows').textContent  = (d.flows||0).toLocaleString();
+        document.getElementById('histThreats').textContent= (d.threats||0).toLocaleString();
+        document.getElementById('histAlerts').textContent = (d.alerts||0).toLocaleString();
+        document.getElementById('histBlocked').textContent= (d.blocked_ips||0).toLocaleString();
+    });
+    fetch('/api/history/flows?hours=24&limit=100&threats_only=false').then(r=>r.json()).then(rows=>{
+        const tb = document.getElementById('histFlowsBody');
+        if (!rows.length) { tb.innerHTML='<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:14px;">No flows in the last 24h</td></tr>'; return; }
+        tb.innerHTML = rows.map(r=>`<tr>
+            <td style="font-size:10px;color:var(--muted)">${r.ts?r.ts.substring(11,19):''}</td>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:11px">${r.src_ip||'—'}</td>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:11px">${r.dst_ip||'—'}</td>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:11px">${r.dst_port||'—'}</td>
+            <td>${r.protocol||'—'}</td>
+            <td>${r.total_bytes!=null?r.total_bytes.toLocaleString():'—'}</td>
+            <td>${r.duration_ms!=null?r.duration_ms.toFixed(1)+'ms':'—'}</td>
+            <td><span class="${r.is_threat?'chip chip-red':'chip chip-green'}">${r.is_threat?'ATTACK':'BENIGN'}</span></td>
+        </tr>`).join('');
+    });
+    fetch('/api/history/blocked-ips?hours=168&limit=50').then(r=>r.json()).then(rows=>{
+        const tb = document.getElementById('histBlockedBody');
+        if (!rows.length) { tb.innerHTML='<tr><td colspan="5" style="text-align:center;color:var(--muted);padding:14px;">No blocked IPs in the last 7 days</td></tr>'; return; }
+        tb.innerHTML = rows.map(r=>`<tr>
+            <td style="font-family:'JetBrains Mono',monospace;font-size:12px">${r.ip}</td>
+            <td style="font-size:10px;color:var(--muted)">${r.ts?r.ts.substring(0,19):''}</td>
+            <td>${r.reason||'—'}</td>
+            <td><span class="chip" style="background:rgba(239,68,68,0.15);color:#fca5a5;border-color:rgba(239,68,68,0.3)">${r.direction||'both'}</span></td>
+            <td>${r.source||'IPS'}</td>
+        </tr>`).join('');
+    });
+}
+
+// ── Users tab ────────────────────────────────────────────────────────────────
+let _isAdmin = false;
+function loadUsers() {
+    fetch('/api/me').then(r=>r.json()).then(me=>{
+        _isAdmin = me.role === 'admin';
+        document.getElementById('userRoleBadge').textContent = me.role||'';
+        document.getElementById('addUserForm').style.display = _isAdmin ? '' : 'none';
+    });
+    fetch('/api/users').then(r=>{
+        if (r.status===403) { document.getElementById('usersList').innerHTML='<p style="color:var(--muted);font-size:13px;">Admin access required to manage users.</p>'; return Promise.reject(); }
+        return r.json();
+    }).then(users=>{
+        const tb = document.getElementById('usersBody');
+        tb.innerHTML = users.map(u=>`<tr>
+            <td>${u.id}</td>
+            <td style="font-weight:600">${u.username}</td>
+            <td><span class="chip ${u.role==='admin'?'chip-red':'chip-green'}">${u.role}</span></td>
+            <td style="font-size:10px;color:var(--muted)">${u.created_at?u.created_at.substring(0,16):''}</td>
+            <td style="font-size:10px;color:var(--muted)">${u.last_login?u.last_login.substring(0,16):'Never'}</td>
+            <td><span class="chip ${u.active?'chip-green':'chip-red'}">${u.active?'Active':'Disabled'}</span></td>
+            <td>${_isAdmin?`<button class="btn" style="padding:3px 10px;font-size:11px;background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.3)" onclick="deleteUser(${u.id})">Delete</button>`:'—'}</td>
+        </tr>`).join('');
+    }).catch(()=>{});
+}
+function createUser() {
+    const u = document.getElementById('newUsername').value.trim();
+    const p = document.getElementById('newPassword').value.trim();
+    const r = document.getElementById('newRole').value;
+    if (!u || !p) return alert('Username and password required');
+    fetch('/api/users', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({username:u,password:p,role:r})})
+    .then(r=>r.json()).then(d=>{
+        if (d.ok) { document.getElementById('newUsername').value=''; document.getElementById('newPassword').value=''; loadUsers(); }
+        else alert(d.error||'Failed');
+    });
+}
+function deleteUser(id) {
+    if (!confirm('Delete this user?')) return;
+    fetch(`/api/users/${id}`, {method:'DELETE'}).then(r=>r.json()).then(d=>{ if(d.ok) loadUsers(); else alert(d.error); });
+}
+
+// ── SIEM tab ─────────────────────────────────────────────────────────────────
+function loadSiemConfig() {
+    fetch('/api/siem/config').then(r=>r.json()).then(cfg=>{
+        document.getElementById('siemEnabled').checked  = !!cfg.enabled;
+        document.getElementById('siemProtocol').value   = cfg.protocol||'udp';
+        document.getElementById('siemHost').value       = cfg.host||'127.0.0.1';
+        document.getElementById('siemPort').value       = cfg.port||514;
+        document.getElementById('siemFormat').value     = cfg.format||'cef';
+        document.getElementById('siemFacility').value   = cfg.facility||16;
+        document.getElementById('siemAppName').value    = cfg.app_name||'ThreatIntelAI';
+    });
+}
+function saveSiemConfig() {
+    const cfg = {
+        enabled:  document.getElementById('siemEnabled').checked,
+        protocol: document.getElementById('siemProtocol').value,
+        host:     document.getElementById('siemHost').value,
+        port:     parseInt(document.getElementById('siemPort').value)||514,
+        format:   document.getElementById('siemFormat').value,
+        facility: parseInt(document.getElementById('siemFacility').value)||16,
+        app_name: document.getElementById('siemAppName').value,
+    };
+    fetch('/api/siem/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(cfg)})
+    .then(r=>r.json()).then(d=>{ if(d.ok) { const el=document.getElementById('siemSaveMsg'); el.textContent='Saved'; setTimeout(()=>el.textContent='',2000); } });
+}
+function testSiem() {
+    const btn = document.getElementById('siemTestBtn');
+    btn.textContent = 'Sending…'; btn.disabled = true;
+    fetch('/api/siem/test', {method:'POST'}).then(r=>r.json()).then(d=>{
+        btn.textContent = d.ok ? '✓ Sent' : '✗ Failed';
+        btn.style.color = d.ok ? '#4ade80' : '#f87171';
+        setTimeout(()=>{ btn.textContent='Test Connection'; btn.disabled=false; btn.style.color=''; }, 3000);
+    });
+}
+
+function trainWafModel() {
+    const btn = document.getElementById('trainWafBtn');
+    const log = document.getElementById('wafTrainLog');
+    btn.textContent = 'Training…'; btn.disabled = true;
+    log.style.display = 'block'; log.textContent = '';
+    fetch('/api/ml/train-waf', {method:'POST'}).then(r=>r.json()).then(d=>{
+        log.textContent = (d.log||[]).join('\n') + (d.ok ? '\n✓ Done' : '\n✗ ' + d.error);
+        btn.textContent = d.ok ? '✓ WAF Model Trained' : '✗ Failed';
+        btn.disabled = false;
+    }).catch(e=>{ log.textContent = String(e); btn.disabled=false; });
+}
+</script>
+{% endblock %}
